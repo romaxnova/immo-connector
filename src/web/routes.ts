@@ -87,7 +87,7 @@ export function createWebRouter(d: WebDeps): Router {
     res.send(
       page({
         title: 'Privacy',
-        body: `<p>This server belongs to one person, its owner. It calls public open-data services only: the national address base (IGN Géoplateforme), DVF sale prices (data.gouv.fr), ADEME energy certificates and Paris rent caps (opendata.paris.fr). It never contacts Leboncoin, SeLoger or any other listing site: listings are read in the owner's own browser and passed to it.</p>
+        body: `<p>This server belongs to one person, its owner. It calls public open-data services only: the national address base (IGN Géoplateforme), DVF sale prices (data.gouv.fr), ADEME energy certificates, Paris rent caps (opendata.paris.fr) and Géorisques (risks). It never contacts Leboncoin, SeLoger or any other listing site: listings are read in the owner's own browser and passed to it.</p>
 <p>It keeps, in one database on its own disk: the owner's saved searches, the listings they track, the homes they sell or let with their ads, and the people who answered those ads (name, how to reach them, a short summary, as the owner records them). Nothing is shared with anyone. The owner can delete any record from Claude (delete_record); deleting the server's volume removes everything. Requests are not logged with their content.</p>`,
       }),
     );
@@ -193,7 +193,7 @@ ${loopback ? '<div class="alert warn">The redirect goes to a program on this com
   function sourcesCard(): string {
     const s = d.config.sources;
     return `<div class="card"><h2>Open data</h2><p class="muted">No key needed. Sale-price files are kept for ${d.config.cache.dvfHours} h, other answers for ${d.config.cache.lookupMinutes} min.</p>
-<table><tr><td>Addresses (BAN)</td><td><code>${esc(s.geocoder)}</code></td></tr><tr><td>Sale prices (DVF)</td><td><code>${esc(s.dvf)}</code></td></tr><tr><td>Energy certificates (ADEME)</td><td><code>${esc(s.dpe)}</code></td></tr><tr><td>Paris rent caps</td><td><code>${esc(s.parisRents)}</code></td></tr></table></div>`;
+<table><tr><td>Addresses (BAN)</td><td><code>${esc(s.geocoder)}</code></td></tr><tr><td>Sale prices (DVF)</td><td><code>${esc(s.dvf)}</code></td></tr><tr><td>Energy certificates (ADEME)</td><td><code>${esc(s.dpe)}</code></td></tr><tr><td>Paris rent caps</td><td><code>${esc(s.parisRents)}</code></td></tr><tr><td>Risks (Géorisques)</td><td><code>${esc(s.georisques)}</code></td></tr></table></div>`;
   }
 
   function claudeCard(): string {

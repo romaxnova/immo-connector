@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { filterSales, parseCsv, parseDvfCsv, stats } from './data/dvf.js';
+import { filterSales, parseCsv, parseDvfCsv, sameBuilding, stats } from './data/dvf.js';
 import { energyRules, dpeValidity } from './data/dpe.js';
 import { periodOf, rentControlArea } from './data/rents.js';
 import { extractListing, extractFromText, frNumber, identifyListing } from './portals/listing.js';
@@ -32,6 +32,11 @@ test('DVF: one home per sale, houses counted once despite their land lines, outl
   assert.equal(house.surface, 126);
   assert.equal(house.rooms, 6);
   assert.equal(house.land, 600);
+  const withCarrez = sales.filter((s) => s.carrez);
+  assert.ok(withCarrez.length > 10, 'flats sold with a Carrez surface');
+  assert.ok(withCarrez.every((s) => s.type === 'appartement' && s.carrez! >= 9));
+  assert.ok(sameBuilding('12 B RUE DES FAUVETTES', '12 bis Rue des Fauvettes'));
+  assert.ok(!sameBuilding('12 RUE DES FAUVETTES', '14 RUE DES FAUVETTES'));
   const flats = filterSales(sales, { type: 'appartement' });
   const s = stats(flats);
   assert.ok(s.medianPerM2! > 3000 && s.medianPerM2! < 9000, `median ${s.medianPerM2}`);
@@ -187,8 +192,9 @@ test('ad check: missing mentions, discrimination, contact details', () => {
   assert.match(text, /Dépôt de garantie trop élevé/);
   assert.match(text, /loyer de référence majoré/);
   assert.match(text, /Classe énergie G/);
+  assert.match(text, /Géorisques/);
   const ok = checkAd(
-    'Appartement 3 pièces 64 m², copropriété de 42 lots, charges 2 400 € par an. Classe énergie D, classe climat (GES) C. Montant estimé des dépenses annuelles d’énergie pour un usage standard : entre 1 120 € et 1 560 € par an. '.repeat(2),
+    'Appartement 3 pièces 64 m², copropriété de 42 lots, charges 2 400 € par an. Classe énergie D, classe climat (GES) C. Montant estimé des dépenses annuelles d’énergie pour un usage standard : entre 1 120 € et 1 560 € par an. Les informations sur les risques sont sur Géorisques. '.repeat(2),
     { project: 'sell', type: 'appartement', energyClass: 'D', ghgClass: 'C', copro: true, coproLots: 42, coproYearlyCharges: 2400, carrezSurface: 63.2 },
     { today: '2026-12-01' },
   );
@@ -209,4 +215,20 @@ test('notary fees, loan and capacity', () => {
   assert.ok(p.monthly > 1250 && p.monthly < 1350, `${p.monthly}`);
   const c = capacity(p.monthly, 3.3, 25, 0.3);
   assert.ok(Math.abs(c - 250_000) <= 2000, `${c}`);
+});
+
+test('a dropped connection is retried once; a source that stays down is reported', async () => {
+  const { Http } = await import('./data/http.js');
+  const { silentLogger } = await import('./log.js');
+  let n = 0;
+  const flaky = (async () => {
+    n++;
+    if (n === 1) throw new TypeError('fetch failed');
+    return new Response('{"ok":true}', { headers: { 'content-type': 'application/json' } });
+  }) as typeof fetch;
+  const http = new Http({ log: silentLogger, fetchImpl: flaky, lookupTtlSeconds: 60 });
+  assert.deepEqual(await http.json('https://example.test/a', 'Test'), { ok: true });
+  assert.equal(n, 2);
+  const down = new Http({ log: silentLogger, fetchImpl: (async () => { throw new TypeError('fetch failed'); }) as typeof fetch, lookupTtlSeconds: 60 });
+  await assert.rejects(down.json('https://example.test/b', 'Test'), /Test cannot be reached right now/);
 });

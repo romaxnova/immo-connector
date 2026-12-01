@@ -14,6 +14,7 @@ import { Geo } from './data/geo.js';
 import { Dvf } from './data/dvf.js';
 import { DpeSource } from './data/dpe.js';
 import { ParisRents } from './data/rents.js';
+import { Georisques } from './data/risks.js';
 import { Records } from './store/records.js';
 
 /** When the fixtures were recorded. */
@@ -66,6 +67,8 @@ export function defaultRoutes(): Route[] {
     { match: (u) => u.pathname === '/geo-dvf/latest/csv/2025/communes/92/92032.csv', body: fixtureText('dvf-92032-2025.csv'), contentType: 'text/csv' },
     { match: (u) => u.hostname === 'data.ademe.fr' && q(u, 'qs').includes('2292E2765639I'), body: fixture('dpe-number.json') },
     { match: (u) => u.hostname === 'data.ademe.fr' && q(u, 'geo_distance').startsWith('2.28625,'), body: fixture('dpe-near-sansoulet.json') },
+    { match: (u) => u.hostname === 'www.georisques.gouv.fr' && u.pathname.endsWith('/resultats_rapport_risque') && q(u, 'latlon').startsWith('2.28625,'), body: fixture('georisques-report-sansoulet.json') },
+    { match: (u) => u.hostname === 'www.georisques.gouv.fr' && u.pathname.endsWith('/gaspar/catnat') && q(u, 'code_insee') === '92032', body: fixture('georisques-catnat-92032.json') },
     { match: (u) => u.hostname === 'opendata.paris.fr' && q(u, 'where').includes('POINT(2.370669 48.853529)') && q(u, 'where').includes('piece=2'), body: fixture('paris-rents-roquette-2p.json') },
   ];
 }
@@ -97,6 +100,7 @@ export function testContext(opts: { routes?: Route[]; env?: Record<string, strin
     dvf: new Dvf(http, config.sources.dvf, 24, () => at),
     dpe: new DpeSource(http, config.sources.dpe),
     parisRents: new ParisRents(http, config.sources.parisRents),
+    georisques: new Georisques(http, config.sources.georisques),
     records: new Records(db, () => Math.floor(at.getTime() / 1000)),
     now: () => at,
     calls,

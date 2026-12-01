@@ -1,7 +1,7 @@
 import * as z from 'zod';
 import type { ToolDefinition } from '../registry.js';
 import { defineTool, textResult, ToolInputError } from '../registry.js';
-import { comparableSales, energyRating, estimateValueTool, findPlace, marketPrices, purchaseBudget, rentControl } from './market.js';
+import { comparableSales, energyRating, estimateValueTool, findPlace, marketPrices, propertyRisks, purchaseBudget, rentControl } from './market.js';
 import { addListing, analyzeListing, getListing, listListings, listSearches, saveSearch, searchLinks, updateListing } from './buy.js';
 import { checkAdTool, getProperty, listLeads, logLead, prepareAd, recordAd, saveProperty } from './sell.js';
 
@@ -29,6 +29,7 @@ export const allTools = [
   comparableSales,
   estimateValueTool,
   energyRating,
+  propertyRisks,
   rentControl,
   purchaseBudget,
   // Buy side

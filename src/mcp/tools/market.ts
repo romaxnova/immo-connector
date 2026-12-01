@@ -3,7 +3,8 @@
  * certificates, rent control and the cost of buying.
  */
 import * as z from 'zod';
-import { filterSales, stats, trend, type PropertyType } from '../../data/dvf.js';
+import { filterSales, sameBuilding, stats, trend, type PropertyType, type Sale } from '../../data/dvf.js';
+import { RISK_NOTES } from '../../data/risks.js';
 import { dpeValidity, energyRules, frDate, normalizeClass } from '../../data/dpe.js';
 import { BUILD_PERIODS, periodOf, rentControlArea, type BuildPeriod } from '../../data/rents.js';
 import { capacity, DPE_ADJUSTMENT, estimateValue, loanPayment, notaryFees } from '../../analysis/value.js';
@@ -106,14 +107,53 @@ export const comparableSales = defineTool({
       ...(isAddress ? { near: { lat: place.lat, lon: place.lon, radiusM: args.radius_m ?? 800 } } : {}),
     });
     const shown = list.slice(0, args.limit ?? 15);
-    if (!shown.length) return textResult(`Aucune vente comparable trouvée près de ${place.label}. Élargis le rayon, la surface ou la période.`);
+    // Every sale in the same building, whatever its size (the geofrance map showed them per address).
+    const building = place.kind === 'housenumber' ? sales.filter((x) => sameBuilding(x.address, place.label.replace(/\s+\d{5}\s.*$/, ''))) : [];
+    const buildingLines = building.length ? [`\nVentes dans le même immeuble (${building.length}, toutes surfaces) :`, ...building.slice(0, 15).map(saleLine)] : [];
+    if (!shown.length) return textResult(`Aucune vente comparable trouvée près de ${place.label}. Élargis le rayon, la surface ou la période.${buildingLines.join('\n')}`);
     const s = stats(list);
-    const lines = shown.map((x) => `- ${dateFr(x.date)} · ${x.address || '(adresse non publiée)'} · ${euros(x.price)} · ${x.surface} m² · ${x.rooms} p.${x.land ? ` · terrain ${x.land} m²` : ''} · ${perM2(x.perM2)}${x.distanceM !== undefined ? ` · ${x.distanceM} m` : ''}${x.outbuildings ? ' · +dépendance' : ''}`);
+    const lines = shown.map(saleLine);
     return textResult(
-      [`${list.length} ventes comparables (${args.type}s${args.surface ? ` de ${Math.round(args.surface * 0.75)}–${Math.round(args.surface * 1.25)} m²` : ''}${isAddress ? ` à moins de ${args.radius_m ?? 800} m de ${place.label}` : ` à ${place.label}`}) : médiane ${perM2(s.medianPerM2)}, de ${perM2(s.p25PerM2)} à ${perM2(s.p75PerM2)} pour la moitié centrale.`, ...lines, list.length > shown.length ? `(${list.length - shown.length} autres ; augmente limit pour les voir.)` : '']
+      [`${list.length} ventes comparables (${args.type}s${args.surface ? ` de ${Math.round(args.surface * 0.75)}–${Math.round(args.surface * 1.25)} m²` : ''}${isAddress ? ` à moins de ${args.radius_m ?? 800} m de ${place.label}` : ` à ${place.label}`}) : médiane ${perM2(s.medianPerM2)}, de ${perM2(s.p25PerM2)} à ${perM2(s.p75PerM2)} pour la moitié centrale.`, ...lines, list.length > shown.length ? `(${list.length - shown.length} autres ; augmente limit pour les voir.)` : '', ...buildingLines]
         .filter(Boolean)
         .join('\n') + alternativesLine(alternatives),
     );
+  },
+});
+
+function saleLine(x: Sale & { distanceM?: number }): string {
+  return `- ${dateFr(x.date)} · ${x.address || '(adresse non publiée)'} · ${euros(x.price)} · ${x.surface} m²${x.carrez ? ` (Carrez ${x.carrez} m²)` : ''} · ${x.rooms} p.${x.land ? ` · terrain ${x.land} m²` : ''} · ${perM2(x.perM2)}${x.distanceM !== undefined ? ` · ${x.distanceM} m` : ''}${x.outbuildings ? ' · +dépendance' : ''}${x.newBuild ? ' · neuf (VEFA)' : ''}`;
+}
+
+export const propertyRisks = defineTool({
+  name: 'property_risks',
+  title: 'Risks at an address',
+  description:
+    'Natural and technological risks at an address from Géorisques (the State’s risk portal): flooding, groundwater, clay shrink-swell (cracks in houses), ground movement and old quarries, radon, earthquakes, industrial sites, polluted soils, nuclear, hazardous pipelines — for the address and its commune — plus the commune’s natural-disaster orders (CatNat) and what each risk means for a buyer. Sellers and landlords must attach the risk statement (ERP) and point to Géorisques in their ads.',
+  inputSchema: { place: placeParam('Address') },
+  annotations: READ,
+  async handler(args, ctx) {
+    const { place, alternatives } = await resolvePlace(ctx, args.place);
+    if (place.kind === 'municipality') throw new ToolInputError('Donne une adresse précise (numéro et rue) : les risques se lisent à l’adresse.');
+    const report = await ctx.georisques.report(place.lat, place.lon);
+    // Disaster orders are taken by whole communes: Paris, Lyon and Marseille under the city's code, not the arrondissement's.
+    const catnat = await ctx.georisques.catnat(report.insee ?? place.insee).catch(() => []);
+    const line = (r: { key: string; label: string; commune?: string; address?: string }) =>
+      `- ${r.label} : ${r.address ? `adresse « ${r.address} »` : ''}${r.address && r.commune ? ', ' : ''}${r.commune ? `commune « ${r.commune} »` : ''}${RISK_NOTES[r.key] ? ` — ${RISK_NOTES[r.key]}` : ''}`;
+    const out = [`Risques — ${report.address ?? place.label} (Géorisques)`];
+    out.push(report.natural.length ? 'Naturels :' : 'Naturels : aucun recensé.', ...report.natural.map(line));
+    out.push(report.technological.length ? 'Technologiques :' : 'Technologiques : aucun recensé.', ...report.technological.map(line));
+    if (catnat.length) {
+      const byType = new Map<string, { n: number; last: string }>();
+      for (const c of catnat) {
+        const cur = byType.get(c.type);
+        byType.set(c.type, { n: (cur?.n ?? 0) + 1, last: cur && cur.last > c.start ? cur.last : c.start });
+      }
+      out.push(`Arrêtés de catastrophe naturelle dans la commune : ${catnat.length} — ${[...byType.entries()].map(([t, v]) => `${t} ${v.n} (dernier ${frDate(v.last)})`).join(' ; ')}.`);
+    } else out.push('Aucun arrêté de catastrophe naturelle dans la commune.');
+    out.push('Vente ou location : l’état des risques (ERP) est à remettre dès la première visite et à annexer au compromis ou au bail ; les annonces doivent indiquer « Les informations sur les risques auxquels ce bien est exposé sont disponibles sur le site Géorisques : www.georisques.gouv.fr ».');
+    if (report.url) out.push(`Rapport complet : ${report.url}`);
+    return textResult(out.join('\n') + alternativesLine(alternatives));
   },
 });
 

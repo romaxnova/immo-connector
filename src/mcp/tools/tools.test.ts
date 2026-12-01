@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { call, fixtureText, testContext } from '../../test-support.js';
-import { comparableSales, energyRating, estimateValueTool, findPlace, marketPrices, purchaseBudget, rentControl } from './market.js';
+import { comparableSales, energyRating, estimateValueTool, findPlace, marketPrices, propertyRisks, purchaseBudget, rentControl } from './market.js';
 import { addListing, analyzeListing, getListing, listListings, listSearches, saveSearch, searchLinks, updateListing } from './buy.js';
 import { checkAdTool, getProperty, listLeads, logLead, prepareAd, recordAd, saveProperty } from './sell.js';
 import { deleteRecord } from './index.js';
@@ -60,6 +60,20 @@ test('energy_rating: certificates of the building, and the rules of a class', as
   assert.match(byNumber.text, /énergie D \(172\.6 kWh\/m²\/an\)/);
   const g = await call(energyRating, { energy_class: 'G' }, ctx);
   assert.match(g.text, /n'est plus « décent »/);
+});
+
+test('property_risks: Géorisques report and CatNat history at an address', async () => {
+  const ctx = testContext();
+  const r = await call(propertyRisks, { place: '7 avenue Gaston Sansoulet 92260 Fontenay-aux-Roses' }, ctx);
+  assert.equal(r.isError, false, r.text);
+  assert.match(r.text, /Retrait gonflement des argiles : adresse « Risque non Connu », commune « Risque Existant - important » — les maisons y fissurent/);
+  assert.match(r.text, /Radon : adresse « Risque Existant - faible »/);
+  assert.match(r.text, /Technologiques :\n- Installations industrielles classées/);
+  assert.match(r.text, /Arrêtés de catastrophe naturelle dans la commune : 12 — .*Sécheresse 6 \(dernier 01\/07\/2020\)/);
+  assert.match(r.text, /www\.georisques\.gouv\.fr/);
+  assert.match(r.text, /Rapport complet : https:\/\/www\.georisques\.gouv\.fr\/mes-risques/);
+  const town = await call(propertyRisks, { place: 'Fontenay-aux-Roses' }, ctx);
+  assert.equal(town.isError, true);
 });
 
 test('rent_control: the Paris cap for a flat, and a verdict', async () => {
@@ -151,6 +165,7 @@ test('sell side: property sheet, ad preparation, check, publication log and lead
   assert.match(prep.text, /> Montant estimé des dépenses annuelles d'énergie pour un usage standard : entre 1 120 € et 1 560 € par an\. Prix moyens des énergies indexés au 1er janvier 2024/);
   assert.match(prep.text, /> Bien soumis au statut de la copropriété – 42 lots – Montant moyen annuel de la quote-part de charges \(budget prévisionnel\) : 2 400 €\. Pas de procédure en cours\./);
   assert.match(prep.text, /- Catégorie : Immobilier › Ventes immobilières/);
+  assert.match(prep.text, /> Les informations sur les risques auxquels ce bien est exposé sont disponibles sur le site Géorisques/);
   assert.match(prep.text, /Marché \(DVF\) : [\d ]+ € – [\d ]+ €/);
   assert.match(prep.text, /Arrête-toi avant « Publier »/);
 

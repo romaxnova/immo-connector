@@ -2,9 +2,9 @@
 
 # Immo Connector
 
-Lets Claude help you buy, rent, sell or let a home in France, around **Leboncoin** and **SeLoger**. It works on the official open data: every recorded sale (DVF), energy certificates (ADEME DPE), the national address base, and Paris rent caps.
+Lets Claude help you buy, rent, sell or let a home in France, around **Leboncoin** and **SeLoger**. It works on the official open data: every recorded sale (DVF), energy certificates (ADEME DPE), natural and technological risks (Géorisques), the national address base, and Paris rent caps.
 
-- **Buying or renting:** keep your searches and get ready-made Leboncoin and SeLoger result links. Track the ads you look at, with their price history, and spot the same flat listed on both sites. Compare an asking price with real sales nearby, read what a DPE class means, and get the questions to ask the seller.
+- **Buying or renting:** keep your searches and get ready-made Leboncoin and SeLoger result links. Track the ads you look at, with their price history, and spot the same flat listed on both sites. Compare an asking price with real sales nearby and in the same building, read what a DPE class means, check the risks at the address, and get the questions to ask the seller.
 - **Selling or letting:** keep your home's facts in one place and price it from comparable sales. Prepare the ad for each site with the mandatory legal mentions, and check it for missing mentions and wording a court or the site's moderation would refuse. Log where it is published and follow the people who answer.
 
 You run your own copy. It needs no API key.
@@ -15,6 +15,7 @@ You run your own copy. It needs no API key.
 - « Enregistre ma recherche : T3 à Fontenay ou Sceaux, 400 000 € max, DPE D max, balcon. Montre-moi les annonces. »
 - « Ajoute cette annonce et dis-moi si le prix est correct. »
 - « Le loyer de 1 450 € pour ce 2 pièces meublé rue Oberkampf est-il légal ? »
+- « Quels risques au 7 avenue Gaston Sansoulet ? Il y a eu des arrêtés de catastrophe naturelle ? »
 - « Prépare l'annonce Leboncoin de mon appartement et vérifie qu'il ne manque rien. »
 - « Qui a répondu à l'annonce, et quelles visites sont prévues ? »
 
@@ -24,9 +25,10 @@ You run your own copy. It needs no API key.
 |---|---|---|
 | `find_place` | Which town, arrondissement or address a name means; whether rent control applies | BAN |
 | `market_prices` | Median price per m², spread, trend per year, by rooms, for a town or around an address | DVF |
-| `comparable_sales` | The sales most like a given home, nearest first | DVF |
+| `comparable_sales` | The sales most like a given home, nearest first (with Carrez surface), and every sale in the same building | DVF |
 | `estimate_value` | Value range from nearby comparable sales, DPE adjustment, confidence; compares an asking price | DVF |
 | `energy_rating` | DPEs filed in a building, a DPE by number; what a class means (rental bans, rent freeze, audit, ad mentions) | ADEME |
+| `property_risks` | Risks at an address (flooding, groundwater, clay shrink-swell, old quarries, radon, earthquakes, industrial sites, polluted soils, nuclear, pipelines), the commune's natural-disaster orders, and what each means for a buyer | Géorisques |
 | `rent_control` | Paris: exact cap for a flat and a verdict on a rent; elsewhere: whether the town is in a controlled zone | Paris open data |
 | `purchase_budget` | Notary fees, loan payment and cost, borrowing capacity at 35% debt ratio | — |
 | `save_search`, `list_searches`, `search_links` | Saved criteria and their Leboncoin and SeLoger result-page links | — |
@@ -76,7 +78,7 @@ With Docker: `cp .env.example .env`, fill it in, then `docker compose up -d`, be
 - **DPE:** certificates made since July 2021 (the current method). Older ones are no longer valid anyway.
 - **Rent caps:** the exact cap is computed for Paris. Lille, Plaine Commune, Est Ensemble, Lyon-Villeurbanne, Montpellier and Bordeaux are recognised as controlled zones, with a pointer to their order.
 - **Estimates:** comparable-sales estimates are not appraisals. The DPE adjustment is a rule of thumb from the notaries' "valeur verte" studies, and is shown separately.
-- **Ad checks:** they follow the rules in force in December 2026 (CCH L126-33 and décret 2022-780 on energy mentions, L721-1 on copropriété, loi 89-462 and the arrêté of 10 January 2017 on rentals, Code pénal 225-1 on discrimination, décret 2015-1437 on tenant documents). They are not legal advice.
+- **Ad checks:** they follow the rules in force in December 2026 (CCH L126-33 and décret 2022-780 on energy mentions, décret 2022-1289 on the Géorisques mention, L721-1 on copropriété, loi 89-462 and the arrêté of 10 January 2017 on rentals, Code pénal 225-1 on discrimination, décret 2015-1437 on tenant documents). They are not legal advice.
 
 ## Privacy
 
@@ -85,6 +87,7 @@ The server calls only public open-data services:
 - IGN Géoplateforme (addresses)
 - data.gouv.fr (DVF sales)
 - ADEME (energy certificates)
+- Géorisques (risks)
 - opendata.paris.fr (Paris rent caps)
 
 It keeps your searches, tracked listings, properties, ads and leads in one SQLite file on your own volume. Leads hold the name, contact and summary you record for people who answered. Delete anything with `delete_record`.

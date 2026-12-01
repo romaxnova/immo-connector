@@ -101,6 +101,8 @@ export function checkAd(text: string, p: PropertySheet, opts: { platform?: strin
   }
   if ((cls === 'F' || cls === 'G') && !has(t, /consommation [ée]nerg[ée]tique excessive/i)) add('obligatoire', 'Logement F ou G : ajoute la mention « Logement à consommation énergétique excessive ».', 'tous');
 
+  if (!has(t, /g[ée]orisques/i)) add('obligatoire', 'Ajoute : « Les informations sur les risques auxquels ce bien est exposé sont disponibles sur le site Géorisques : www.georisques.gouv.fr » (obligatoire depuis 2023 pour un bien en zone couverte par un plan de prévention des risques, en zone sismique 2 à 5 ou à potentiel radon 3 ; à mettre dans tous les cas).', 'tous');
+
   if (p.project === 'sell') {
     if (p.copro) {
       if (!has(t, /copropri[ée]t[ée]/i)) add('obligatoire', 'Indique que le bien est soumis au statut de la copropriété.', 'tous');

@@ -66,7 +66,25 @@ Neither Leboncoin (Adevinta) nor SeLoger (AVIV Group) publishes an MCP server. N
 
    No portal offers this cleanly: price per m² from actual sales rather than asking prices, building-level energy certificates, the legal rent cap.
 
-## 5. Endpoints used
+## 5. What was reused from geofrance and dvf-api
+
+- **geofrance:** a static Leaflet map (2025) with BAN address search, a Géorisques flood layer (WMS), an IGN cadastre layer and DVF markers.
+- **dvf-api:** its backend. It loads raw DVF rows (commune, date, price, built surface, type, coordinates) into PostgreSQL and answers bounding-box queries with price filters.
+
+Nothing in their code carries over as is:
+- The connector reads DVF per commune straight from the Etalab files, with no database to keep loaded.
+- It groups rows into sales (one home per sale, houses counted once), which dvf-api did not.
+- The BAN endpoint geofrance used (`api-adresse.data.gouv.fr`) no longer answers.
+- The IGN WMS host it used (`wxs.ign.fr`) has been replaced.
+
+Three ideas did carry over:
+- **Géorisques**, as the `property_risks` tool: the full risk report per address and the commune's CatNat orders, rather than a flood map layer.
+- **Sales at an address**, from geofrance's per-address panel: `comparable_sales` lists every sale in the same building.
+- **The Carrez surface**, which geofrance displayed: it is now read from the DVF lots and shown next to each sale.
+
+Not carried over: the cadastre layer. IGN's API Carto (`apicarto.ign.fr/api/cadastre/parcelle`) could add parcel areas for houses later.
+
+## 6. Endpoints used
 
 | Data | Endpoint | Notes |
 |---|---|---|
@@ -74,6 +92,7 @@ Neither Leboncoin (Adevinta) nor SeLoger (AVIV Group) publishes an MCP server. N
 | Sales | `https://files.data.gouv.fr/geo-dvf/latest/csv/{year}/communes/{dep}/{insee}.csv` | Redirects to `geo-dvf.s3.sbg.io.cloud.ovh.net`. Years 2021–2025. One row per lot, grouped here by `id_mutation`. |
 | Sales (alternative, not used) | `https://apidf-preprod.cerema.fr/dvf_opendata/mutations/?code_insee=…&anneemut_min=…&codtypbien=121` | Cerema. No number of rooms. |
 | DPE | `https://data.ademe.fr/data-fair/api/v1/datasets/dpe03existant/lines?geo_distance=lon,lat,metres&select=…` | Already sorted by distance; `sort=_geo_distance` is refused. Lookup by number: `qs=numero_dpe:"…"`. |
+| Risks | `https://www.georisques.gouv.fr/api/v1/resultats_rapport_risque?latlon=lon,lat`, `/gaspar/catnat?code_insee=…` | CatNat orders are filed under the whole city's code (75056), not the arrondissement's. The API closes some connections, so the client retries twice. |
 | Paris rent caps | `https://opendata.paris.fr/api/explore/v2.1/catalog/datasets/logement-encadrement-des-loyers/records?where=intersects(geo_shape, geom'POINT(lon lat)') and piece=N` | Years 2019–2025. |
 | Leboncoin result page | `https://www.leboncoin.fr/recherche?category=9\|10&locations=Town_75011,d_92,r_12&real_estate_type=1,2&price=min-max&square=…&rooms=…&energy_rate=a,b&owner_type=private&furnished=1\|2` | Ranges are `min-max` with either end open. A place with a radius is `Town_zip__lat_lng_defaultRadius_radius`. |
 | SeLoger result page | `https://www.seloger.com/classified-search?distributionTypes=Buy\|Rent&estateTypes=Apartment,House&locations=AD08FR…&priceMax=…&spaceMin=…&numberOfRoomsMin=…` | `AD02FR1` is France. |

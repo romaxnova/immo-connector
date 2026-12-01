@@ -14,6 +14,7 @@ import { Geo } from './data/geo.js';
 import { Dvf } from './data/dvf.js';
 import { DpeSource } from './data/dpe.js';
 import { ParisRents } from './data/rents.js';
+import { Georisques } from './data/risks.js';
 import { Records } from './store/records.js';
 import { allTools } from './mcp/tools/index.js';
 import { VERSION } from './version.js';
@@ -49,6 +50,7 @@ function main(): void {
     dvf: new Dvf(http, config.sources.dvf, config.cache.dvfHours, now),
     dpe: new DpeSource(http, config.sources.dpe),
     parisRents: new ParisRents(http, config.sources.parisRents),
+    georisques: new Georisques(http, config.sources.georisques),
     records: new Records(db),
   };
   const app = createApp({ config, log, store, clients, provider, tools: allTools, ...data });

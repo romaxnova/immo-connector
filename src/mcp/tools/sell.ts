@@ -263,6 +263,7 @@ function mentions(s: PropertySheet, rentZone: { area: string } | undefined): str
   if (s.energyClass) m.push(`Classe énergie : ${s.energyClass}${s.ghgClass ? ` – Classe climat (GES) : ${s.ghgClass}` : ''}.`);
   if (s.energyCostMin && s.energyCostMax) m.push(`Montant estimé des dépenses annuelles d'énergie pour un usage standard : entre ${fmt(s.energyCostMin)} € et ${fmt(s.energyCostMax)} € par an. Prix moyens des énergies indexés au 1er janvier ${s.energyPricesYear ?? '[année du DPE]'} (abonnements compris).`);
   if (s.energyClass === 'F' || s.energyClass === 'G') m.push('Logement à consommation énergétique excessive.');
+  m.push('Les informations sur les risques auxquels ce bien est exposé sont disponibles sur le site Géorisques : www.georisques.gouv.fr');
   if (s.project === 'sell' && s.copro) {
     m.push(`Bien soumis au statut de la copropriété${s.coproLots ? ` – ${s.coproLots} lots` : ''}${s.coproYearlyCharges !== undefined ? ` – Montant moyen annuel de la quote-part de charges (budget prévisionnel) : ${fmt(s.coproYearlyCharges)} €` : ''}.${s.coproProcedure ? ` Procédure en cours : ${s.coproProcedure}.` : ' Pas de procédure en cours.'}`);
   }

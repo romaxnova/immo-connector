@@ -72,6 +72,8 @@ export interface Sources {
   dpe: string;
   /** Paris rent caps (opendata.paris.fr, dataset logement-encadrement-des-loyers). */
   parisRents: string;
+  /** Géorisques API (risk report per address, natural-disaster orders). */
+  georisques: string;
 }
 
 export const DEFAULT_SOURCE_URL = 'https://github.com/romaxnova/immo-connector';
@@ -80,6 +82,7 @@ export const DEFAULT_SOURCES: Sources = {
   dvf: 'https://files.data.gouv.fr/geo-dvf/latest/csv',
   dpe: 'https://data.ademe.fr/data-fair/api/v1/datasets/dpe03existant',
   parisRents: 'https://opendata.paris.fr/api/explore/v2.1/catalog/datasets/logement-encadrement-des-loyers',
+  georisques: 'https://www.georisques.gouv.fr/api/v1',
 };
 
 /** Shortest admin password accepted: the login page is rate limited, but a short password is still guessable. */
@@ -205,6 +208,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       dvf: httpsUrl(env, 'DVF_URL', DEFAULT_SOURCES.dvf),
       dpe: httpsUrl(env, 'DPE_URL', DEFAULT_SOURCES.dpe),
       parisRents: httpsUrl(env, 'PARIS_RENTS_URL', DEFAULT_SOURCES.parisRents),
+      georisques: httpsUrl(env, 'GEORISQUES_URL', DEFAULT_SOURCES.georisques),
     },
     homeTown: env['HOME_TOWN']?.trim() || undefined,
     cache: {

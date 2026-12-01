@@ -24,6 +24,7 @@ import type { Geo } from './data/geo.js';
 import type { Dvf } from './data/dvf.js';
 import type { DpeSource } from './data/dpe.js';
 import type { ParisRents } from './data/rents.js';
+import type { Georisques } from './data/risks.js';
 import type { Records } from './store/records.js';
 import { createWebRouter } from './web/routes.js';
 import { setSourceLink } from './web/html.js';
@@ -39,6 +40,7 @@ export interface AppDeps {
   dvf: Dvf;
   dpe: DpeSource;
   parisRents: ParisRents;
+  georisques: Georisques;
   records: Records;
   now?: () => Date;
 }
@@ -71,7 +73,7 @@ export function createApp(d: AppDeps): Express {
   app.use(mcpAuthMetadataRouter({ oauthMetadata: metadata, resourceServerUrl: config.mcpUrl, resourceName: config.serverName }));
 
   // ---- MCP endpoint ----
-  const ctx: ToolContext = { config, log, geo: d.geo, dvf: d.dvf, dpe: d.dpe, parisRents: d.parisRents, records: d.records, now: d.now ?? (() => new Date()) };
+  const ctx: ToolContext = { config, log, geo: d.geo, dvf: d.dvf, dpe: d.dpe, parisRents: d.parisRents, georisques: d.georisques, records: d.records, now: d.now ?? (() => new Date()) };
   const mcp = express.Router();
   mcp.use(rateLimit({ windowMs: 60 * 1000, limit: 300, standardHeaders: true, legacyHeaders: false }));
   if (config.anthropicIpLock) mcp.use(ipAllowlist(config.anthropicIpRanges, log));

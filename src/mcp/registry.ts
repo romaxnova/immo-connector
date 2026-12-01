@@ -10,6 +10,7 @@ import type { Geo } from '../data/geo.js';
 import type { Dvf } from '../data/dvf.js';
 import type { DpeSource } from '../data/dpe.js';
 import type { ParisRents } from '../data/rents.js';
+import type { Georisques } from '../data/risks.js';
 import type { Records } from '../store/records.js';
 
 export interface ToolContext {
@@ -23,6 +24,8 @@ export interface ToolContext {
   dpe: DpeSource;
   /** Paris rent caps. */
   parisRents: ParisRents;
+  /** Natural and technological risks (Géorisques). */
+  georisques: Georisques;
   /** The owner's searches, listings, properties, ads and leads. */
   records: Records;
   /** Current time (replaceable in tests). */
