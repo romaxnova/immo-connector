@@ -8,6 +8,7 @@ import { filterSales, stats } from '../../data/dvf.js';
 import { energyRules, normalizeClass } from '../../data/dpe.js';
 import { estimateValue } from '../../analysis/value.js';
 import { questionsFor, redFlags } from '../../analysis/rules.js';
+import { fit } from '../../analysis/match.js';
 import { extractListing, identifyListing, merge, type ListingData } from '../../portals/listing.js';
 import { criteriaShape, departmentInput, describeCriteria, leboncoinUrl, placeFromBan, selogerPlaceIds, selogerUrl, type Criteria, type ResolvedPlace } from '../../portals/search.js';
 import { LISTING_STATUSES, type Listing, type SavedSearch } from '../../store/records.js';
@@ -143,7 +144,7 @@ async function locate(ctx: ToolContext, d: ListingData): Promise<Place | undefin
       if (g && g.score >= 0.5) return g;
     }
     if (d.postcode || d.city) {
-      const towns = await ctx.geo.towns(`${d.city ?? ''} ${d.postcode ?? ''}`.trim(), 1);
+      const towns = await ctx.geo.towns(d.postcode ?? d.city!, 1);
       return towns[0];
     }
   } catch {
@@ -169,27 +170,6 @@ async function marketLine(ctx: ToolContext, d: ListingData, place: Place | undef
   } catch {
     return undefined;
   }
-}
-
-function fit(c: Criteria, d: ListingData): { ok: string[]; ko: string[] } {
-  const ok: string[] = [];
-  const ko: string[] = [];
-  const check = (cond: boolean | undefined, good: string, bad: string) => {
-    if (cond === undefined) return;
-    (cond ? ok : ko).push(cond ? good : bad);
-  };
-  if (d.price !== undefined) check((c.price_max === undefined || d.price <= c.price_max) && (c.price_min === undefined || d.price >= c.price_min), 'budget', `prix hors budget (${euros(d.price)})`);
-  if (d.surface !== undefined) check((c.surface_min === undefined || d.surface >= c.surface_min) && (c.surface_max === undefined || d.surface <= c.surface_max), 'surface', `surface ${d.surface} m²`);
-  if (d.rooms !== undefined) check((c.rooms_min === undefined || d.rooms >= c.rooms_min) && (c.rooms_max === undefined || d.rooms <= c.rooms_max), 'pièces', `${d.rooms} pièces`);
-  if (d.bedrooms !== undefined && c.bedrooms_min) check(d.bedrooms >= c.bedrooms_min, 'chambres', `${d.bedrooms} chambre(s)`);
-  const cls = normalizeClass(d.energyClass);
-  if (cls && c.energy_class_max) check(cls <= c.energy_class_max, `DPE ${cls}`, `DPE ${cls}`);
-  for (const w of c.must_have ?? []) {
-    const word = w.toLowerCase();
-    const found = (d.features ?? []).some((f) => f.includes(word)) || (d.description ?? '').toLowerCase().includes(word);
-    (found ? ok : ko).push(found ? word : `pas de ${word} mentionné`);
-  }
-  return { ok, ko };
 }
 
 function duplicates(ctx: ToolContext, l: Listing): Listing[] {
@@ -277,6 +257,10 @@ export const addListing = defineTool({
     if (s) {
       const f = fit(s.criteria, listing.data);
       out.push(`Recherche « ${s.name} » : ${f.ok.length ? `✓ ${f.ok.join(', ')}` : ''}${f.ko.length ? `${f.ok.length ? ' ; ' : ''}✗ ${f.ko.join(', ')}` : ''}`);
+      if (s.criteria.goal === 'sublet') {
+        const sc = await ctx.intake.subletScore(listing.data, place && place.kind !== 'municipality' ? place : undefined);
+        out.push(sc ? `Sous-location ${sc.result.score}/100 — ${sc.line}.` : 'Sous-location : pas de score (il faut le loyer, le nombre de pièces et un lieu couvert par les données Airbnb).');
+      }
     }
     const dups = duplicates(ctx, listing);
     if (dups.length) out.push(`Peut-être le même bien que : ${dups.map((x) => `n° ${x.id} [${x.portal}] ${euros(x.data.price)}`).join(' ; ')}.`);

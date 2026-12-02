@@ -7,6 +7,8 @@ Lets Claude help you buy, rent, sell or let a home in France, around **Leboncoin
 - **Buying or renting:** keep your searches and get ready-made Leboncoin and SeLoger result links. Track the ads you look at, with their price history, and spot the same flat listed on both sites. Compare an asking price with real sales nearby and in the same building, read what a DPE class means, check the risks at the address, and get the questions to ask the seller.
 - **Selling or letting:** keep your home's facts in one place and price it from comparable sales. Prepare the ad for each site with the mandatory legal mentions, and check it for missing mentions and wording a court or the site's moderation would refuse. Log where it is published and follow the people who answer.
 
+- **Finding deals fast:** the server reads the portals' alert emails as they arrive, scores each new ad (short-let margin for a flat to sublet, price against recorded sales for a purchase) and pings you on Telegram with a first message ready to send. Contact emails about your own ads become leads on their own.
+
 You run your own copy. It needs no API key.
 
 ## What you can ask Claude
@@ -39,6 +41,11 @@ You run your own copy. It needs no API key.
 | `prepare_ad` | Title, facts for the text, exact legal mentions, the posting form's fields with their values, posting steps | — |
 | `check_ad` | Legal mentions (DPE, GES, energy bill, copropriété, rent, charges, deposit, rent cap), discrimination and forbidden tenant documents, moderation issues | — |
 | `record_ad`, `log_lead`, `list_leads` | Where the ad is published and at what price (with history); the people who answer and visits | — |
+| `plan_visits` | Splits a viewing window into slots (20 min by default), one per lead; each then gets a calendar invitation through your calendar connector | — |
+| `sublet_potential` | Short-let margin of a Paris flat taken on a long lease: comparable Airbnb listings, median, prudent and good cases, break-even nights, score, and the Paris rules | Inside Airbnb |
+| `ingest_alert`, `alerts_status` | Reads a portal email by hand (alert or contact); shows what the mailbox watcher brought in and how to set it up | — |
+| `save_profile`, `draft_message` | Who you are, and first messages from it: sublet request (stated openly), rental or purchase inquiry, outreach to a private seller, reply to a lead | — |
+| `find_seller_leads` | Private sale listings worth approaching: long online, price cut, priced above recorded sales | DVF |
 | `delete_record` | Deletes a search, listing, property or lead | — |
 
 ## How it works with Leboncoin and SeLoger
@@ -61,6 +68,31 @@ Posting works the same way. `prepare_ad` gives the field-by-field values. Claude
 SeLoger needs a place code ("AD08FR…") for a town, and there is no open lookup for it. The first link for a town therefore covers France, and you pick the town in SeLoger's search box. Give the resulting URL back to `save_search` (`seloger_url`) and the code is remembered.
 
 [docs/RESEARCH.md](docs/RESEARCH.md) explains what exists (other MCP servers, unofficial APIs, professional channels) and why the connector is built this way.
+
+## Alerts: being first on a new ad
+
+Checking Leboncoin and SeLoger every minute from a server is what their bot protection blocks. Their own alert emails are the fast, allowed route, so the server reads those:
+
+1. **A mailbox for alerts.** Use a dedicated Gmail address. Turn on two-step verification, create an **app password**, and set on the server: `ALERT_IMAP_HOST=imap.gmail.com`, `ALERT_IMAP_USER=<address>`, `ALERT_IMAP_PASSWORD=<app password>`. The server reads new mail every 60 seconds and changes nothing in the mailbox. Mail already there is not read.
+2. **Telegram pings.** Create a bot with @BotFather, send it any message, and set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` (your numeric id).
+3. **Alerts on the sites.** On Leboncoin, SeLoger and Jinka (which gathers most portals), save each search with an email alert, "as soon as an ad is published", to that mailbox.
+4. **The same searches here.** `save_search` with a `goal`: `sublet`, `own_use` or `seller_leads`. An ad that fits a saved search triggers a ping with its score and a draft message.
+
+Only emails from the portals' domains are read, and an email that fails its authentication checks is dropped. Tracking links are followed only on those domains and only up to the ad's address: the ad page itself is never loaded. Without a watched mailbox, Claude can pass an alert email to `ingest_alert` by hand.
+
+The alert parser is written against a generic layout (one block per ad, with a link and a price). The contact-email parser follows the real Leboncoin and SeLoger layouts. If a site's alert gives nothing, `alerts_status` shows the email as read with 0 ads: send that email's HTML to be added to the tests.
+
+## Subletting in Paris: what the score means
+
+`sublet_potential` compares the rent with what comparable entire-home Airbnb listings nearby earn, using Inside Airbnb's estimate of nights booked. It is conservative and capped at 70% occupancy.
+
+It also prints the rules that decide whether that revenue is reachable:
+
+- Subletting needs the landlord's written consent.
+- A home that is not your main residence needs a change of use to be let by the night.
+- A main residence is capped at 90 nights a year.
+
+The draft message to landlords states the subletting project for that reason.
 
 ## Set it up
 
@@ -88,6 +120,9 @@ The server calls only public open-data services:
 - data.gouv.fr (DVF sales)
 - ADEME (energy certificates)
 - Géorisques (risks)
+- Inside Airbnb (short-let market, a public file)
+
+When you turn alerts on, it also connects to your alert mailbox (read-only) and to Telegram's bot API to message you. Following an alert's tracking link contacts the portal's link-tracking host, never the ad page.
 - opendata.paris.fr (Paris rent caps)
 
 It keeps your searches, tracked listings, properties, ads and leads in one SQLite file on your own volume. Leads hold the name, contact and summary you record for people who answered. Delete anything with `delete_record`.

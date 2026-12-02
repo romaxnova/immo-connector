@@ -12,6 +12,10 @@ import type { DpeSource } from '../data/dpe.js';
 import type { ParisRents } from '../data/rents.js';
 import type { Georisques } from '../data/risks.js';
 import type { Records } from '../store/records.js';
+import type { ShortLet } from '../data/shortlet.js';
+import type { AlertIntake } from '../alerts/intake.js';
+import type { MailboxWatcher } from '../alerts/imap.js';
+import type { Telegram } from '../alerts/telegram.js';
 
 export interface ToolContext {
   config: Config;
@@ -28,6 +32,13 @@ export interface ToolContext {
   georisques: Georisques;
   /** The owner's searches, listings, properties, ads and leads. */
   records: Records;
+  /** Short-let market (Inside Airbnb). */
+  shortLet: ShortLet;
+  /** Handles the portals' emails (alerts and contacts). */
+  intake: AlertIntake;
+  /** The alert mailbox watcher (its state, for alerts_status). */
+  watcher: MailboxWatcher;
+  telegram: Telegram;
   /** Current time (replaceable in tests). */
   now: () => Date;
 }

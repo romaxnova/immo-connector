@@ -7,3 +7,5 @@ Recorded answers of the open-data sources (1 December 2026), served by the fake 
 
 `listing-*` files are hand-written in the shape of the portals' pages (the connector never fetches the portals):
 `listing-leboncoin-nextdata.json` follows the ad object Leboncoin embeds in `__NEXT_DATA__`; `listing-seloger.txt` is the visible text of a SeLoger ad page. Their contents are invented.
+
+`insideairbnb-roquette.csv` is a real slice of Inside Airbnb's Paris file (snapshot 2026-09-16, CC BY 4.0): the listings within 450 m of 10 rue de la Roquette, columns the connector reads only. `alert-leboncoin.html` is an invented search-alert email (the real layout is not known to the tests); `lead-leboncoin.txt` and `lead-seloger.txt` follow the layout of the portals' real "new message" and "new contact" emails, with invented people.

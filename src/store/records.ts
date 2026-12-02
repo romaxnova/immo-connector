@@ -7,7 +7,7 @@ import type { ListingData, Portal } from '../portals/listing.js';
 import type { Criteria, ResolvedPlace } from '../portals/search.js';
 import type { PropertySheet } from '../analysis/rules.js';
 
-export const LISTING_STATUSES = ['new', 'interesting', 'contacted', 'visit_planned', 'visited', 'offer_made', 'rejected', 'gone'] as const;
+export const LISTING_STATUSES = ['new', 'interesting', 'contacted', 'replied', 'visit_planned', 'visited', 'application_sent', 'offer_made', 'accepted', 'signed', 'rejected', 'gone'] as const;
 export type ListingStatus = (typeof LISTING_STATUSES)[number];
 export const AD_STATUSES = ['draft', 'published', 'paused', 'removed', 'sold', 'rented'] as const;
 export type AdStatus = (typeof AD_STATUSES)[number];
@@ -84,6 +84,53 @@ export class Records {
     private readonly db: Db,
     private readonly clock: () => number = () => Math.floor(Date.now() / 1000),
   ) {}
+
+  // ---- settings and the alert log ----
+
+  setting<T>(key: string): T | undefined {
+    const r = this.db.prepare('SELECT value FROM settings WHERE key = ?').get(key) as Row | undefined;
+    return r ? (JSON.parse(String(r['value'])) as T) : undefined;
+  }
+
+  setSetting(key: string, value: unknown): void {
+    this.db.prepare('INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at').run(key, JSON.stringify(value), this.clock());
+  }
+
+  logAlert(entry: { sender: string; subject: string; kind: string; outcome: string }): void {
+    this.db.prepare('INSERT INTO alert_log (received_at, sender, subject, kind, outcome) VALUES (?, ?, ?, ?, ?)').run(this.clock(), entry.sender.slice(0, 200), entry.subject.slice(0, 300), entry.kind, entry.outcome.slice(0, 500));
+    // The log is a recent-activity view, not an archive.
+    this.db.prepare('DELETE FROM alert_log WHERE id <= (SELECT MAX(id) FROM alert_log) - 500').run();
+  }
+
+  alertLog(limit = 15): Array<{ at: number; sender: string; subject: string; kind: string; outcome: string }> {
+    return (this.db.prepare('SELECT * FROM alert_log ORDER BY id DESC LIMIT ?').all(limit) as Row[]).map((r) => ({ at: Number(r['received_at']), sender: String(r['sender']), subject: String(r['subject']), kind: String(r['kind']), outcome: String(r['outcome']) }));
+  }
+
+  alertCounts(sinceSeconds: number): { emails: number; alerts: number; leads: number } {
+    const rows = this.db.prepare('SELECT kind, COUNT(*) AS n FROM alert_log WHERE received_at >= ? GROUP BY kind').all(this.clock() - sinceSeconds) as Row[];
+    const n = (k: string) => Number(rows.find((r) => r['kind'] === k)?.['n'] ?? 0);
+    return { emails: rows.reduce((sum, r) => sum + Number(r['n']), 0), alerts: n('alert'), leads: n('lead') };
+  }
+
+  /** The property an ad belongs to, from what a portal's email says about the ad (its title, address or reference). */
+  propertyOfAd(ad: { title?: string; url?: string; reference?: string }): Property | undefined {
+    const norm = (v: string) => v.toLowerCase().replace(/\s+/g, ' ').trim();
+    const rows = this.db.prepare('SELECT * FROM ads').all() as Row[];
+    const hit = rows.find((r) => {
+      const title = r['title'] ? norm(String(r['title'])) : '';
+      const url = r['url'] ? String(r['url']) : '';
+      return (ad.title && title && (title === norm(ad.title) || title.startsWith(norm(ad.title)) || norm(ad.title).startsWith(title))) || (ad.reference && url.includes(ad.reference)) || (ad.url && url && url.split('?')[0] === ad.url.split('?')[0]);
+    });
+    if (hit) return this.property(Number(hit['property_id']));
+    const all = this.properties();
+    return all.length === 1 ? all[0] : undefined;
+  }
+
+  /** A lead of this property with the same name on the same platform (a second message from the same person). */
+  findLead(propertyId: number, name: string, platform: string): Lead | undefined {
+    const r = this.db.prepare('SELECT * FROM leads WHERE property_id = ? AND name = ? AND platform = ? ORDER BY id DESC LIMIT 1').get(propertyId, name, platform) as Row | undefined;
+    return r ? this.toLead(r) : undefined;
+  }
 
   // ---- searches ----
 

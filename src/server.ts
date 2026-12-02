@@ -16,6 +16,10 @@ import { DpeSource } from './data/dpe.js';
 import { ParisRents } from './data/rents.js';
 import { Georisques } from './data/risks.js';
 import { Records } from './store/records.js';
+import { ShortLet } from './data/shortlet.js';
+import { AlertIntake } from './alerts/intake.js';
+import { MailboxWatcher } from './alerts/imap.js';
+import { Telegram } from './alerts/telegram.js';
 import { allTools } from './mcp/tools/index.js';
 import { VERSION } from './version.js';
 
@@ -53,7 +57,11 @@ function main(): void {
     georisques: new Georisques(http, config.sources.georisques),
     records: new Records(db),
   };
-  const app = createApp({ config, log, store, clients, provider, tools: allTools, ...data });
+  const shortLet = new ShortLet(db, config.shortLet, log);
+  const telegram = new Telegram(config.telegram, log);
+  const intake = new AlertIntake({ config, log, records: data.records, geo: data.geo, dvf: data.dvf, shortLet, telegram });
+  const watcher = new MailboxWatcher(config.alerts, data.records, intake, log);
+  const app = createApp({ config, log, store, clients, provider, tools: allTools, ...data, shortLet, intake, watcher, telegram });
   const server = app.listen(config.port, '0.0.0.0', (err?: Error) => {
     if (err) {
       log.error('could not start listening', { port: config.port, error: err.message });
@@ -64,6 +72,10 @@ function main(): void {
   server.keepAliveTimeout = 65_000;
   server.headersTimeout = 70_000;
   server.requestTimeout = 5 * 60_000;
+
+  // Alerts are read as they arrive; the Airbnb data is fetched once, in the background, when missing or old.
+  watcher.start();
+  if (watcher.state.configured) shortLet.refreshInBackground();
 
   const logMemory = () => {
     const sizes = fileSizes(db);
@@ -77,6 +89,7 @@ function main(): void {
         cleanupExpired(db);
         store.pruneClients(30 * DAY_S);
         compact(db);
+        if (shortLet.status().rows > 0) shortLet.refreshInBackground();
         logMemory();
       } catch (err) {
         log.warn('housekeeping failed', { error: err instanceof Error ? err.message : String(err) });
@@ -89,6 +102,7 @@ function main(): void {
   const shutdown = (signal: string) => {
     log.info('shutting down', { signal });
     clearInterval(housekeeping);
+    watcher.stop();
     server.close(() => {
       try {
         checkpoint(db, 'TRUNCATE');

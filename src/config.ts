@@ -27,6 +27,9 @@ export interface Config {
   adminPassword: string;
   /** Open-data endpoints (all public, no key). */
   sources: Sources;
+  alerts: AlertsConfig;
+  telegram: TelegramConfig;
+  shortLet: ShortLetConfig;
   /** Town used when a tool is called without one (e.g. "Fontenay-aux-Roses"); empty when not set. */
   homeTown: string | undefined;
   cache: CacheTtls;
@@ -62,6 +65,36 @@ const DEFAULT_REDIRECT_URIS = [
   'https://chatgpt.com/connector/oauth/*',
   'https://chatgpt.com/connector_platform_oauth_redirect',
 ];
+
+/** The mailbox the portals' alert and contact emails arrive in, read over IMAP. Off until host, user and password are set. */
+export interface AlertsConfig {
+  imapHost: string | undefined;
+  imapPort: number;
+  imapUser: string | undefined;
+  imapPassword: string | undefined;
+  mailbox: string;
+  pollSeconds: number;
+  /** Sender domains whose emails are read; anything else in the mailbox is ignored. */
+  senders: string[];
+  /** Follow an email's tracking links up to the ad's address (never the ad page itself). */
+  resolveLinks: boolean;
+}
+
+/** Telegram bot that pings the owner about new ads and new contacts. Off until both are set. */
+export interface TelegramConfig {
+  botToken: string | undefined;
+  chatId: string | undefined;
+}
+
+export interface ShortLetConfig {
+  /** Page listing Inside Airbnb's files, read to find the latest snapshot. */
+  indexUrl: string;
+  /** City path on data.insideairbnb.com. */
+  city: string;
+  /** A listings.csv.gz address to use as is, instead of the latest one found. */
+  dataUrl: string | undefined;
+  refreshDays: number;
+}
 
 export interface Sources {
   /** IGN Géoplateforme geocoder (Base Adresse Nationale), which replaced api-adresse.data.gouv.fr. */
@@ -209,6 +242,26 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       dpe: httpsUrl(env, 'DPE_URL', DEFAULT_SOURCES.dpe),
       parisRents: httpsUrl(env, 'PARIS_RENTS_URL', DEFAULT_SOURCES.parisRents),
       georisques: httpsUrl(env, 'GEORISQUES_URL', DEFAULT_SOURCES.georisques),
+    },
+    alerts: {
+      imapHost: env['ALERT_IMAP_HOST']?.trim() || undefined,
+      imapPort: int(env, 'ALERT_IMAP_PORT', 993, 1, 65535),
+      imapUser: env['ALERT_IMAP_USER']?.trim() || undefined,
+      imapPassword: env['ALERT_IMAP_PASSWORD']?.replace(/\s+/g, '') || undefined,
+      mailbox: optional(env, 'ALERT_MAILBOX', 'INBOX'),
+      pollSeconds: int(env, 'ALERT_POLL_SECONDS', 60, 20, 3600),
+      senders: list(optional(env, 'ALERT_SENDERS', 'leboncoin.fr seloger.com jinka.fr pap.fr bienici.com logic-immo.com paruvendu.fr').toLowerCase()),
+      resolveLinks: bool(env, 'ALERT_RESOLVE_LINKS', true),
+    },
+    telegram: {
+      botToken: env['TELEGRAM_BOT_TOKEN']?.trim() || undefined,
+      chatId: env['TELEGRAM_CHAT_ID']?.trim() || undefined,
+    },
+    shortLet: {
+      indexUrl: httpsUrl(env, 'INSIDE_AIRBNB_INDEX_URL', 'https://insideairbnb.com/get-the-data'),
+      city: optional(env, 'INSIDE_AIRBNB_CITY', 'france/ile-de-france/paris').replace(/^\/+|\/+$/g, ''),
+      dataUrl: env['INSIDE_AIRBNB_DATA_URL']?.trim() || undefined,
+      refreshDays: int(env, 'INSIDE_AIRBNB_REFRESH_DAYS', 30, 1, 365),
     },
     homeTown: env['HOME_TOWN']?.trim() || undefined,
     cache: {

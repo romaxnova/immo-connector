@@ -188,6 +188,40 @@ CREATE TABLE IF NOT EXISTS leads (
 CREATE INDEX IF NOT EXISTS leads_property ON leads(property_id, status);
 
 -- Place codes a portal uses in its search URLs (SeLoger's "AD08FR…"), learned from URLs the owner gave.
+-- Small key/value settings: the owner's profile for messages, the alert mailbox position.
+CREATE TABLE IF NOT EXISTS settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+-- What the alert mailbox brought in: one row per email handled.
+CREATE TABLE IF NOT EXISTS alert_log (
+  id INTEGER PRIMARY KEY,
+  received_at INTEGER NOT NULL,
+  sender TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  outcome TEXT NOT NULL
+);
+
+-- Short-let market (Inside Airbnb): entire homes of the city, one row each.
+CREATE TABLE IF NOT EXISTS str_listings (
+  id TEXT PRIMARY KEY,
+  lat REAL NOT NULL,
+  lon REAL NOT NULL,
+  area TEXT NOT NULL,
+  bedrooms INTEGER NOT NULL,
+  accommodates INTEGER NOT NULL,
+  price REAL NOT NULL,
+  min_nights INTEGER NOT NULL,
+  reviews_ltm INTEGER NOT NULL,
+  occ_nights INTEGER NOT NULL,
+  revenue INTEGER NOT NULL,
+  license TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS str_listings_pos ON str_listings(lat, lon);
+
 CREATE TABLE IF NOT EXISTS portal_places (
   portal TEXT NOT NULL,
   insee TEXT NOT NULL,

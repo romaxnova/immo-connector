@@ -16,6 +16,10 @@ import { DpeSource } from './data/dpe.js';
 import { ParisRents } from './data/rents.js';
 import { Georisques } from './data/risks.js';
 import { Records } from './store/records.js';
+import { ShortLet } from './data/shortlet.js';
+import { AlertIntake } from './alerts/intake.js';
+import { MailboxWatcher } from './alerts/imap.js';
+import { Telegram } from './alerts/telegram.js';
 
 /** When the fixtures were recorded. */
 export const RECORDED_AT = new Date('2026-12-01T09:00:00Z');
@@ -34,6 +38,9 @@ export function testEnv(overrides: Record<string, string> = {}): Record<string, 
     ADMIN_PASSWORD: 'correct horse battery staple',
     HOME_TOWN: 'Fontenay-aux-Roses',
     DB_PATH: ':memory:',
+    INSIDE_AIRBNB_DATA_URL: 'https://data.insideairbnb.com/france/ile-de-france/paris/2026-09-16/data/listings.csv',
+    TELEGRAM_BOT_TOKEN: '123:test',
+    TELEGRAM_CHAT_ID: '42',
     LOG_LEVEL: 'error',
     ...overrides,
   };
@@ -49,6 +56,7 @@ export interface Route {
   status?: number;
   body: unknown;
   contentType?: string;
+  headers?: Record<string, string>;
 }
 
 const q = (u: URL, k: string) => u.searchParams.get(k) ?? '';
@@ -59,6 +67,11 @@ export function defaultRoutes(): Route[] {
     { match: (u) => ban(u) && q(u, 'type') === 'municipality' && /^92260$/.test(q(u, 'q')), body: fixture('ban-town-92260.json') },
     { match: (u) => ban(u) && q(u, 'type') === 'municipality' && /fontenay/i.test(q(u, 'q')), body: fixture('ban-town-fontenay.json') },
     { match: (u) => ban(u) && q(u, 'type') === 'municipality' && /^paris$/i.test(q(u, 'q')), body: fixture('ban-town-paris.json') },
+    { match: (u) => ban(u) && q(u, 'type') === 'municipality' && /75011/.test(q(u, 'q')), body: fixture('ban-town-paris11.json') },
+    { match: (u) => u.hostname === 'insideairbnb.com', body: fixtureText('insideairbnb-index.html'), contentType: 'text/html' },
+    { match: (u) => u.hostname === 'data.insideairbnb.com' && u.pathname.endsWith('/2026-09-16/data/listings.csv'), body: fixtureText('insideairbnb-roquette.csv'), contentType: 'text/csv' },
+    { match: (u) => u.hostname === 'click.leboncoin.fr' && u.pathname === '/t/abc111', status: 302, body: '', headers: { location: 'https://www.leboncoin.fr/ad/locations/3111000111?utm_source=alert' } },
+    { match: (u) => u.hostname === 'api.telegram.org', body: { ok: true } },
     { match: (u) => ban(u) && /sansoulet/i.test(q(u, 'q')), body: fixture('ban-address-sansoulet.json') },
     { match: (u) => ban(u) && /roquette/i.test(q(u, 'q')), body: fixture('ban-address-roquette.json') },
     { match: (u) => u.hostname === 'data.geopf.fr' && u.pathname === '/geocodage/reverse', body: fixture('ban-reverse.json') },
@@ -76,34 +89,47 @@ export function defaultRoutes(): Route[] {
 /** A fetch that serves routes and records every URL asked for; anything else is a 404. */
 export function fakeFetch(routes: Route[] = defaultRoutes()) {
   const calls: URL[] = [];
-  const impl = (async (input: string | URL | Request) => {
+  const posts: Array<{ url: URL; body: string }> = [];
+  const impl = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
     calls.push(url);
+    if (init?.method === 'POST' && typeof init.body === 'string') posts.push({ url, body: init.body });
     const route = routes.find((r) => r.match(url));
     if (!route) return new Response('Not found', { status: 404, headers: { 'content-type': 'text/plain' } });
     const body = typeof route.body === 'string' ? route.body : JSON.stringify(route.body);
-    return new Response(body, { status: route.status ?? 200, headers: { 'content-type': route.contentType ?? 'application/json' } });
+    return new Response(route.status && route.status >= 300 && route.status < 400 ? null : body, { status: route.status ?? 200, headers: { 'content-type': route.contentType ?? 'application/json', ...route.headers } });
   }) as typeof fetch;
-  return { impl, calls };
+  return { impl, calls, posts };
 }
 
-export function testContext(opts: { routes?: Route[]; env?: Record<string, string>; now?: Date } = {}): ToolContext & { calls: URL[] } {
+export function testContext(opts: { routes?: Route[]; env?: Record<string, string>; now?: Date } = {}): ToolContext & { calls: URL[]; posts: Array<{ url: URL; body: string }> } {
   const config = testConfig(opts.env);
-  const { impl, calls } = fakeFetch(opts.routes);
+  const { impl, calls, posts } = fakeFetch(opts.routes);
   const at = opts.now ?? RECORDED_AT;
   const db = openDatabase(':memory:');
   const http = new Http({ log: silentLogger, db, fetchImpl: impl, now: () => at.getTime(), lookupTtlSeconds: 3600 });
+  const geo = new Geo(http, config.sources.geocoder);
+  const dvf = new Dvf(http, config.sources.dvf, 24, () => at);
+  const records = new Records(db, () => Math.floor(at.getTime() / 1000));
+  const shortLet = new ShortLet(db, config.shortLet, silentLogger, impl, () => at.getTime());
+  const telegram = new Telegram(config.telegram, silentLogger, impl);
+  const intake = new AlertIntake({ config, log: silentLogger, records, geo, dvf, shortLet, telegram, fetchImpl: impl });
   return {
     config,
     log: silentLogger,
-    geo: new Geo(http, config.sources.geocoder),
-    dvf: new Dvf(http, config.sources.dvf, 24, () => at),
+    geo,
+    dvf,
     dpe: new DpeSource(http, config.sources.dpe),
     parisRents: new ParisRents(http, config.sources.parisRents),
     georisques: new Georisques(http, config.sources.georisques),
-    records: new Records(db, () => Math.floor(at.getTime() / 1000)),
+    records,
+    shortLet,
+    intake,
+    watcher: new MailboxWatcher(config.alerts, records, intake, silentLogger),
+    telegram,
     now: () => at,
     calls,
+    posts,
   };
 }
 

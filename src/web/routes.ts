@@ -12,6 +12,9 @@ import { attachSession, clearSessionCookie, requireSameOrigin, setSessionCookie 
 import { constantTimeEqual, sha256Hex } from '../crypto.js';
 import type { Logger } from '../log.js';
 import type { Records } from '../store/records.js';
+import type { ShortLet } from '../data/shortlet.js';
+import type { MailboxWatcher } from '../alerts/imap.js';
+import type { Telegram } from '../alerts/telegram.js';
 import { esc, fmtTime, page } from './html.js';
 import { memoryReport } from '../memory.js';
 
@@ -22,6 +25,9 @@ export interface WebDeps {
   provider: ConnectorOAuthProvider;
   log: Logger;
   records: Records;
+  shortLet: ShortLet;
+  watcher: MailboxWatcher;
+  telegram: Telegram;
 }
 
 /** Who approved Claude: there is one owner, signed in with the admin password. */
@@ -133,7 +139,7 @@ export function createWebRouter(d: WebDeps): Router {
       page({
         title: d.config.serverName,
         signedInAs: OWNER,
-        body: `${storageBanner()}${flash(str(req.query['done']))}${recordsCard()}${sourcesCard()}${claudeCard()}${serverCard()}`,
+        body: `${storageBanner()}${flash(str(req.query['done']))}${recordsCard()}${alertsCard()}${sourcesCard()}${claudeCard()}${serverCard()}`,
       }),
     );
   });
@@ -188,6 +194,23 @@ ${loopback ? '<div class="alert warn">The redirect goes to a program on this com
     const properties = d.records.properties();
     return `<div class="card"><h2>Your records</h2><table><tr><td>Saved searches</td><td>${searches}</td></tr><tr><td>Tracked listings</td><td>${listings}</td></tr><tr><td>Properties to sell or let</td><td>${properties.length}${properties.length ? ` (${esc(properties.map((p) => p.name).join(', '))})` : ''}</td></tr></table>
 <p class="muted">Home town: <strong>${esc(d.config.homeTown ?? 'not set')}</strong> (variable <code>HOME_TOWN</code>), used when Claude asks without naming a place.</p></div>`;
+  }
+
+  function alertsCard(): string {
+    const w = d.watcher.state;
+    const a = d.config.alerts;
+    const day = d.records.alertCounts(86_400);
+    const st = d.shortLet.status();
+    const badge = (ok: boolean, yes: string, no: string) => (ok ? `<span class="badge">${yes}</span>` : `<span class="badge warn">${no}</span>`);
+    const rows = d.records
+      .alertLog(8)
+      .map((l) => `<tr><td>${esc(fmtTime(l.at))}</td><td>${esc(l.sender)}</td><td>${esc(l.subject.slice(0, 60))}</td><td>${esc(l.outcome.slice(0, 80))}</td></tr>`)
+      .join('');
+    return `<div class="card"><h2>Alerts ${badge(w.configured, 'mailbox watched', 'no mailbox')} ${badge(d.telegram.configured, 'Telegram on', 'no Telegram')}</h2>
+${w.configured ? `<p>Reading <strong>${esc(a.imapUser ?? '')}</strong> (${esc(a.mailbox)}) every ${a.pollSeconds} s. ${w.lastError ? `<span class="badge warn">${esc(w.lastError.slice(0, 160))}</span>` : w.lastOkAt ? `Last read ${esc(fmtTime(Math.floor(w.lastOkAt / 1000)))}.` : 'First read under way.'}</p>` : '<p>To be pinged the minute an ad appears: create email alerts on Leboncoin, SeLoger and Jinka towards one mailbox, and set <code>ALERT_IMAP_HOST</code> (<code>imap.gmail.com</code>), <code>ALERT_IMAP_USER</code> and <code>ALERT_IMAP_PASSWORD</code> (a Gmail app password) on this server.</p>'}
+${d.telegram.configured ? '' : '<p>Telegram pings: create a bot with @BotFather, send it a message, then set <code>TELEGRAM_BOT_TOKEN</code> and <code>TELEGRAM_CHAT_ID</code>.</p>'}
+<p class="muted">Last 24 h: ${day.emails} emails handled (${day.alerts} alerts, ${day.leads} contacts). Airbnb data: ${st.rows ? `${st.rows} entire homes, snapshot ${esc(st.snapshot ?? '?')}` : st.loading ? 'downloading' : 'not loaded yet'}.</p>
+${rows ? `<table><tr><th>When</th><th>From</th><th>Subject</th><th>Result</th></tr>${rows}</table>` : ''}</div>`;
   }
 
   function sourcesCard(): string {

@@ -96,3 +96,24 @@ Not carried over: the cadastre layer. IGN's API Carto (`apicarto.ign.fr/api/cada
 | Paris rent caps | `https://opendata.paris.fr/api/explore/v2.1/catalog/datasets/logement-encadrement-des-loyers/records?where=intersects(geo_shape, geom'POINT(lon lat)') and piece=N` | Years 2019–2025. |
 | Leboncoin result page | `https://www.leboncoin.fr/recherche?category=9\|10&locations=Town_75011,d_92,r_12&real_estate_type=1,2&price=min-max&square=…&rooms=…&energy_rate=a,b&owner_type=private&furnished=1\|2` | Ranges are `min-max` with either end open. A place with a radius is `Town_zip__lat_lng_defaultRadius_radius`. |
 | SeLoger result page | `https://www.seloger.com/classified-search?distributionTypes=Buy\|Rent&estateTypes=Apartment,House&locations=AD08FR…&priceMax=…&spaceMin=…&numberOfRoomsMin=…` | `AD02FR1` is France. |
+
+## 7. Two business uses, and what each needs
+
+**Selling (one's own or a friend's flat, then finding sellers).**
+- The chain: price from DVF, ad with legal mentions, posting through the owner's browser, contacts, visits.
+- Contacts arrive as portal emails ("Nouveau message pour …", "Nouveau contact sur votre annonce …"), which the server turns into leads.
+- Finding other sellers means watching private sale ads over time (`goal: seller_leads`) and ranking those that stay online, cut their price or sit above recorded sales.
+- Being paid to sell someone else's property requires a professional card (loi Hoguet, carte T) or agent status in a network.
+
+**Subletting in Paris (long lease, let by the night).**
+- Speed decides it, and frequent polling of the portals from a server is what DataDome blocks.
+- The fast legitimate signal is the portals' own alert emails, plus Jinka's, which aggregate most portals. The server reads a mailbox over IMAP every minute.
+- Scoring uses Inside Airbnb's Paris file: 77,000 listings, with estimated nights and revenue over 365 days.
+- Two routes not built: a paid listings API (Melo and similar) for instant push, and a browser at home that polls the sites. The second is fragile and against the sites' terms.
+
+**Short-let operations** (Airbnb and Booking listings, calendars, guests) belong in a separate connector on a channel manager's API (Hostaway, Smoobu, Beds24). Neither platform has an API for individual hosts.
+
+| Data | Endpoint | Notes |
+|---|---|---|
+| Short-let market | `https://data.insideairbnb.com/france/ile-de-france/paris/<date>/data/listings.csv.gz`, latest date read from `https://insideairbnb.com/get-the-data/` | 40 MB, quarterly. Streamed into SQLite, entire homes only. Loads in about 5 s. |
+| Telegram | `https://api.telegram.org/bot<token>/sendMessage` | HTML subset, 18 messages a minute at most. |

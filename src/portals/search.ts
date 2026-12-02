@@ -30,6 +30,10 @@ export const criteriaShape = {
   owner_type: z.enum(['private', 'pro', 'all']).optional().describe('Leboncoin: particuliers only, pros only, or all (default).'),
   radius_km: z.number().min(0).max(100).optional().describe('Widen each town by this radius (Leboncoin).'),
   keywords: z.string().max(100).optional().describe('Free text searched in the ads (Leboncoin), e.g. "balcon".'),
+  goal: z
+    .enum(['own_use', 'sublet', 'seller_leads'])
+    .optional()
+    .describe('What the search is for: own_use (default: to live in or buy), sublet (a long lease to let by the night: new ads are scored on short-let margin), seller_leads (private sellers who may want help selling).'),
   must_have: z.array(z.string().max(40)).max(12).optional().describe('Wishes used to score tracked listings: balcon, terrasse, ascenseur, parking, cave, jardin, gardien, calme, lumineux…'),
 };
 
@@ -150,5 +154,7 @@ export function describeCriteria(c: Criteria): string {
   if (c.energy_class_max) parts.push(`DPE ≤ ${c.energy_class_max}`);
   if (c.owner_type && c.owner_type !== 'all') parts.push(c.owner_type === 'private' ? 'particuliers' : 'pros');
   if (c.must_have?.length) parts.push(`souhaits : ${c.must_have.join(', ')}`);
+  if (c.goal === 'sublet') parts.push('objectif : sous-location courte durée');
+  if (c.goal === 'seller_leads') parts.push('objectif : vendeurs à accompagner');
   return parts.join(' · ');
 }
