@@ -13,6 +13,8 @@ import type { InboundEmail } from './extract.js';
 
 export interface WatcherState {
   configured: boolean;
+  /** Where the mail is read from, for status pages. */
+  source?: string;
   lastPollAt?: number;
   lastOkAt?: number;
   lastError?: string;
@@ -34,7 +36,15 @@ export async function parseRawEmail(raw: Uint8Array | string): Promise<InboundEm
   };
 }
 
-export class MailboxWatcher {
+/** What reads the alert mailbox: over IMAP, or through the owner's Google connector. */
+export interface AlertWatcher {
+  readonly state: WatcherState;
+  start(): void;
+  stop(): void;
+  poll(): Promise<number>;
+}
+
+export class MailboxWatcher implements AlertWatcher {
   readonly state: WatcherState;
   private timer: NodeJS.Timeout | undefined;
   private running = false;
@@ -45,7 +55,7 @@ export class MailboxWatcher {
     private readonly intake: AlertIntake,
     private readonly log: Logger,
   ) {
-    this.state = { configured: Boolean(cfg.imapHost && cfg.imapUser && cfg.imapPassword), handled: 0 };
+    this.state = { configured: Boolean(cfg.imapHost && cfg.imapUser && cfg.imapPassword), source: cfg.imapUser ? `${cfg.imapUser} (${cfg.mailbox}, IMAP)` : undefined, handled: 0 };
   }
 
   start(): void {

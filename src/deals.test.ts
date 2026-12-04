@@ -201,3 +201,33 @@ test('message drafts keep to the facts they have', () => {
   assert.doesNotMatch(m, /classe énergie/);
   assert.match(m, /charges de copropriété/);
 });
+
+test('reading alerts through the Google connector feed: first run starts now, then new mail goes to the intake once', async () => {
+  const { FeedWatcher } = await import('./alerts/feed.js');
+  const ctx = testContext();
+  await call(saveSearch, { name: 'Paris 11 sublet', project: 'rent', places: ['75011'], price_max: 1400, rooms_min: 2, owner_type: 'private', goal: 'sublet' }, ctx);
+  const html = fixtureText('alert-leboncoin.html');
+  const raw = Buffer.from(`From: leboncoin <no.reply@leboncoin.fr>\r\nSubject: 2 nouvelles annonces\r\nAuthentication-Results: mx.google.com; dkim=pass header.i=@leboncoin.fr\r\nContent-Type: text/html; charset=utf-8\r\n\r\n${html}`).toString('base64url');
+  const asked: URL[] = [];
+  let at = Date.parse('2026-12-04T20:00:00Z');
+  const feed = (async (input: string | URL, init?: RequestInit) => {
+    const u = new URL(String(input));
+    asked.push(u);
+    assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer feed-token');
+    return new Response(JSON.stringify({ account: 'nik', messages: [{ id: 'g1', internal_date: at + 30_000, raw }] }), { headers: { 'content-type': 'application/json' } });
+  }) as typeof fetch;
+  const w = new FeedWatcher({ url: 'https://connector.example/feeds/mail', token: 'feed-token', pollSeconds: 60 }, ctx.records, ctx.intake, ctx.log, feed, () => at);
+  assert.equal(await w.poll(), 0, 'first run only records where to start');
+  assert.equal(asked.length, 0);
+  at += 60_000;
+  assert.equal(await w.poll(), 1);
+  assert.equal(asked[0]!.searchParams.get('after'), String(Date.parse('2026-12-04T20:00:00Z') / 1000 - 600));
+  assert.equal(ctx.records.listings().total, 2);
+  assert.ok(ctx.posts.some((p) => p.url.hostname === 'api.telegram.org' && /Sous-location \d+\/100/.test(p.body)));
+  at += 60_000;
+  assert.equal(await w.poll(), 0, 'the same message is not handled twice');
+  assert.equal(w.state.lastError, undefined);
+  const refused = new FeedWatcher({ url: 'https://connector.example/feeds/mail', token: 'x', pollSeconds: 60 }, ctx.records, ctx.intake, ctx.log, (async () => new Response('{}', { status: 401 })) as typeof fetch, () => at);
+  await refused.poll();
+  assert.match(refused.state.lastError ?? '', /refuse le jeton/);
+});

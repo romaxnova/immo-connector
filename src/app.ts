@@ -28,7 +28,7 @@ import type { Georisques } from './data/risks.js';
 import type { Records } from './store/records.js';
 import type { ShortLet } from './data/shortlet.js';
 import type { AlertIntake } from './alerts/intake.js';
-import type { MailboxWatcher } from './alerts/imap.js';
+import type { AlertWatcher } from './alerts/imap.js';
 import type { Telegram } from './alerts/telegram.js';
 import { createWebRouter } from './web/routes.js';
 import { setSourceLink } from './web/html.js';
@@ -48,7 +48,7 @@ export interface AppDeps {
   records: Records;
   shortLet: ShortLet;
   intake: AlertIntake;
-  watcher: MailboxWatcher;
+  watcher: AlertWatcher;
   telegram: Telegram;
   now?: () => Date;
 }

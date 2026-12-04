@@ -18,7 +18,8 @@ import { Georisques } from './data/risks.js';
 import { Records } from './store/records.js';
 import { ShortLet } from './data/shortlet.js';
 import { AlertIntake } from './alerts/intake.js';
-import { MailboxWatcher } from './alerts/imap.js';
+import { MailboxWatcher, type AlertWatcher } from './alerts/imap.js';
+import { FeedWatcher } from './alerts/feed.js';
 import { Telegram } from './alerts/telegram.js';
 import { allTools } from './mcp/tools/index.js';
 import { VERSION } from './version.js';
@@ -60,7 +61,9 @@ function main(): void {
   const shortLet = new ShortLet(db, config.shortLet, log);
   const telegram = new Telegram(config.telegram, log);
   const intake = new AlertIntake({ config, log, records: data.records, geo: data.geo, dvf: data.dvf, shortLet, telegram });
-  const watcher = new MailboxWatcher(config.alerts, data.records, intake, log);
+  const a = config.alerts;
+  const watcher: AlertWatcher =
+    a.feedUrl && a.feedToken ? new FeedWatcher({ url: a.feedUrl, token: a.feedToken, pollSeconds: a.pollSeconds }, data.records, intake, log) : new MailboxWatcher(a, data.records, intake, log);
   const app = createApp({ config, log, store, clients, provider, tools: allTools, ...data, shortLet, intake, watcher, telegram });
   const server = app.listen(config.port, '0.0.0.0', (err?: Error) => {
     if (err) {

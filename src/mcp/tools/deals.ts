@@ -104,8 +104,8 @@ export const alertsStatus = defineTool({
     const st = ctx.shortLet.status();
     const out = [
       w.configured
-        ? `Boîte d’alertes : ${cfg.imapUser} (${cfg.mailbox}), relevée toutes les ${cfg.pollSeconds} s. ${w.lastError ? `⚠ Dernière erreur : ${w.lastError}.` : w.lastOkAt ? `Dernier relevé réussi ${dateFr(Math.floor(w.lastOkAt / 1000))} à ${new Date(w.lastOkAt).toLocaleTimeString('fr-FR', { timeZone: 'Europe/Paris' })}.` : 'Premier relevé en cours.'}`
-        : 'Boîte d’alertes : non configurée. Variables du serveur : ALERT_IMAP_HOST (imap.gmail.com), ALERT_IMAP_USER (l’adresse), ALERT_IMAP_PASSWORD (un mot de passe d’application Gmail). En attendant, ingest_alert lit un e-mail donné à la main.',
+        ? `Boîte d’alertes : lue par ${w.source ?? cfg.imapUser}, toutes les ${cfg.pollSeconds} s. ${w.lastError ? `⚠ Dernière erreur : ${w.lastError}.` : w.lastOkAt ? `Dernier relevé réussi ${dateFr(Math.floor(w.lastOkAt / 1000))} à ${new Date(w.lastOkAt).toLocaleTimeString('fr-FR', { timeZone: 'Europe/Paris' })}.` : 'Premier relevé en cours.'}`
+        : 'Boîte d’alertes : non configurée. Soit par le connecteur Google (ALERT_FEED_URL et ALERT_FEED_TOKEN ici, MAIL_FEED_* là-bas : pas de mot de passe), soit en IMAP (ALERT_IMAP_HOST, ALERT_IMAP_USER, ALERT_IMAP_PASSWORD). En attendant, ingest_alert lit un e-mail donné à la main.',
       `Telegram : ${ctx.telegram.configured ? 'configuré' : 'non configuré (TELEGRAM_BOT_TOKEN et TELEGRAM_CHAT_ID)'}.`,
       `Dernières 24 h : ${day.emails} e-mail(s) traités, dont ${day.alerts} alerte(s) et ${day.leads} contact(s).`,
       `Données Airbnb (${st.city}) : ${st.rows ? `${st.rows.toLocaleString('fr-FR')} logements entiers, relevé du ${st.snapshot}` : st.loading ? 'téléchargement en cours' : st.error ? `indisponibles (${st.error})` : 'pas encore chargées (au premier sublet_potential)'}.`,

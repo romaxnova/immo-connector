@@ -84,13 +84,18 @@ export class Geo {
    * with a number or a street word gives an address. Ambiguous answers come back in `alternatives`.
    */
   async resolve(input: string): Promise<{ place: Place; alternatives: Place[] }> {
-    const q = input.trim();
+    let q = input.trim();
     if (!q) throw new SourceError('Quel lieu ? Donne une ville, un code postal ou une adresse.', 'BAN');
+    // "Paris 1", "Paris 11e", "Lyon 3ème" → the arrondissement's postcode (the address base reads "Paris 1" as the 15th).
+    const arr = arrondissementPostcode(q);
+    if (arr) q = arr;
     if (/^\d{5}$/.test(q) || /^(2[AB]|\d{2})\d{3}$/i.test(q)) {
       const towns = await this.towns(q, 5);
-      // An INSEE code looks like a postcode: prefer the town whose INSEE code is exactly that.
+      // An INSEE code looks like a postcode: prefer the town whose INSEE code is exactly that;
+      // a postcode of Paris, Lyon or Marseille means its arrondissement, not the whole city.
       const exact = towns.find((t) => t.insee === q.toUpperCase());
-      const first = exact ?? towns[0];
+      const arrondissement = towns.find((t) => t.postcode === q && !CITIES_WITH_ARRONDISSEMENTS[t.insee] && CITIES_WITH_ARRONDISSEMENTS[cityOfArrondissement(t.insee) ?? '']);
+      const first = exact ?? arrondissement ?? towns[0];
       if (first) return { place: first, alternatives: towns.filter((t) => t !== first).slice(0, 3) };
     }
     const looksLikeAddress = /\d/.test(q.replace(/\b\d{5}\b/g, '').replace(/\b(paris|lyon|marseille)\s*\d{1,2}(e|er|ème)?\b/gi, '')) || /\b(rue|avenue|av\.?|boulevard|bd|place|all[ée]e|impasse|chemin|quai|route|cours|square|villa|passage|r[ée]sidence)\b/i.test(q);
@@ -122,6 +127,27 @@ export class Geo {
       population: f.properties.population,
     }));
   }
+}
+
+/** The whole city's INSEE code of an arrondissement's code (75111 → 75056), if it is one. */
+export function cityOfArrondissement(insee: string): string | undefined {
+  for (const [code, c] of Object.entries(CITIES_WITH_ARRONDISSEMENTS)) {
+    const n = Number(insee);
+    if (n >= c.first && n < c.first + c.count) return code;
+  }
+  return undefined;
+}
+
+/** "Paris 1", "paris 11e", "Lyon 3ème", "Marseille 13" → that arrondissement's postcode. */
+export function arrondissementPostcode(q: string): string | undefined {
+  const m = /^(paris|lyon|marseille)\s*(\d{1,2})\s*(?:e|er|ème|eme|è)?(?:\s*arr(?:ondissement|\.)?)?$/i.exec(q.trim());
+  if (!m) return undefined;
+  const n = Number(m[2]);
+  const city = m[1]!.toLowerCase();
+  if (city === 'paris' && n >= 1 && n <= 20) return `750${String(n).padStart(2, '0')}`;
+  if (city === 'lyon' && n >= 1 && n <= 9) return `6900${n}`;
+  if (city === 'marseille' && n >= 1 && n <= 16) return `130${String(n).padStart(2, '0')}`;
+  return undefined;
 }
 
 /** "92" from 92032, "2A" from 2A004, "971" from 97101. */

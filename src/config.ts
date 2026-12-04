@@ -78,6 +78,9 @@ export interface AlertsConfig {
   senders: string[];
   /** Follow an email's tracking links up to the ad's address (never the ad page itself). */
   resolveLinks: boolean;
+  /** The owner's Google connector feed (https://…/feeds/mail) and its token: reads the mailbox without a password. Takes precedence over IMAP. */
+  feedUrl: string | undefined;
+  feedToken: string | undefined;
 }
 
 /** Telegram bot that pings the owner about new ads and new contacts. Off until both are set. */
@@ -252,6 +255,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       pollSeconds: int(env, 'ALERT_POLL_SECONDS', 60, 20, 3600),
       senders: list(optional(env, 'ALERT_SENDERS', 'leboncoin.fr seloger.com jinka.fr pap.fr bienici.com logic-immo.com paruvendu.fr').toLowerCase()),
       resolveLinks: bool(env, 'ALERT_RESOLVE_LINKS', true),
+      feedUrl: env['ALERT_FEED_URL']?.trim() ? httpsUrl(env, 'ALERT_FEED_URL', '') : undefined,
+      feedToken: env['ALERT_FEED_TOKEN']?.trim() || undefined,
     },
     telegram: {
       botToken: env['TELEGRAM_BOT_TOKEN']?.trim() || undefined,

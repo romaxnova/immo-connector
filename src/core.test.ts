@@ -51,6 +51,23 @@ test('DVF filter by distance sorts nearest first', () => {
   assert.ok(near.every((x) => x.distanceM! <= 500));
 });
 
+test('arrondissements: "Paris 1" and 75001 mean the 1st, not the 15th or the whole city', async () => {
+  const { arrondissementPostcode, cityOfArrondissement } = await import('./data/geo.js');
+  assert.equal(arrondissementPostcode('Paris 1'), '75001');
+  assert.equal(arrondissementPostcode('paris 11e'), '75011');
+  assert.equal(arrondissementPostcode('Paris 1er arrondissement'), '75001');
+  assert.equal(arrondissementPostcode('Lyon 3ème'), '69003');
+  assert.equal(arrondissementPostcode('Marseille 13'), '13013');
+  assert.equal(arrondissementPostcode('Paris 21'), undefined);
+  assert.equal(arrondissementPostcode('Paris'), undefined);
+  assert.equal(cityOfArrondissement('75111'), '75056');
+  assert.equal(cityOfArrondissement('92032'), undefined);
+  const { testContext } = await import('./test-support.js');
+  const ctx = testContext();
+  for (const q of ['75001', 'Paris 1', 'Paris 1er']) assert.equal((await ctx.geo.resolve(q)).place.insee, '75101', q);
+  assert.equal((await ctx.geo.resolve('Paris')).place.insee, '75056');
+});
+
 test('French numbers', () => {
   assert.equal(frNumber('350 000'), 350000);
   assert.equal(frNumber('350 000'), 350000);

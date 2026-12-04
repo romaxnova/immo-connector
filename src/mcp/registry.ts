@@ -14,7 +14,7 @@ import type { Georisques } from '../data/risks.js';
 import type { Records } from '../store/records.js';
 import type { ShortLet } from '../data/shortlet.js';
 import type { AlertIntake } from '../alerts/intake.js';
-import type { MailboxWatcher } from '../alerts/imap.js';
+import type { AlertWatcher } from '../alerts/imap.js';
 import type { Telegram } from '../alerts/telegram.js';
 
 export interface ToolContext {
@@ -37,7 +37,7 @@ export interface ToolContext {
   /** Handles the portals' emails (alerts and contacts). */
   intake: AlertIntake;
   /** The alert mailbox watcher (its state, for alerts_status). */
-  watcher: MailboxWatcher;
+  watcher: AlertWatcher;
   telegram: Telegram;
   /** Current time (replaceable in tests). */
   now: () => Date;

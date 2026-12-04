@@ -68,6 +68,7 @@ export function defaultRoutes(): Route[] {
     { match: (u) => ban(u) && q(u, 'type') === 'municipality' && /fontenay/i.test(q(u, 'q')), body: fixture('ban-town-fontenay.json') },
     { match: (u) => ban(u) && q(u, 'type') === 'municipality' && /^paris$/i.test(q(u, 'q')), body: fixture('ban-town-paris.json') },
     { match: (u) => ban(u) && q(u, 'type') === 'municipality' && /75011/.test(q(u, 'q')), body: fixture('ban-town-paris11.json') },
+    { match: (u) => ban(u) && q(u, 'type') === 'municipality' && q(u, 'q') === '75001', body: fixture('ban-town-75001.json') },
     { match: (u) => u.hostname === 'insideairbnb.com', body: fixtureText('insideairbnb-index.html'), contentType: 'text/html' },
     { match: (u) => u.hostname === 'data.insideairbnb.com' && u.pathname.endsWith('/2026-09-16/data/listings.csv'), body: fixtureText('insideairbnb-roquette.csv'), contentType: 'text/csv' },
     { match: (u) => u.hostname === 'click.leboncoin.fr' && u.pathname === '/t/abc111', status: 302, body: '', headers: { location: 'https://www.leboncoin.fr/ad/locations/3111000111?utm_source=alert' } },
