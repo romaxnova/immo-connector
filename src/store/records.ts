@@ -121,9 +121,8 @@ export class Records {
       const url = r['url'] ? String(r['url']) : '';
       return (ad.title && title && (title === norm(ad.title) || title.startsWith(norm(ad.title)) || norm(ad.title).startsWith(title))) || (ad.reference && url.includes(ad.reference)) || (ad.url && url && url.split('?')[0] === ad.url.split('?')[0]);
     });
-    if (hit) return this.property(Number(hit['property_id']));
-    const all = this.properties();
-    return all.length === 1 ? all[0] : undefined;
+    // No guess: in a personal mailbox, messages about anything else the owner sells come in too.
+    return hit ? this.property(Number(hit['property_id'])) : undefined;
   }
 
   /** A lead of this property with the same name on the same platform (a second message from the same person). */

@@ -117,16 +117,14 @@ test('an alert email end to end: tracked, tied to the sublet search, scored, pin
   assert.match(saved.text, /objectif : sous-location courte durée/);
   const res = await ctx.intake.handle(alertEmail());
   assert.equal(res.kind, 'alert');
-  assert.equal(res.listings.length, 2);
-  assert.match(res.summary, /2 annonce\(s\) lues, 2 nouvelle\(s\), 1 notification\(s\)/);
+  assert.equal(res.listings.length, 1, 'the agency studio fits no search: not tracked');
+  assert.match(res.summary, /1 annonce\(s\) lues, 1 nouvelle\(s\), 1 notification\(s\)/);
   // The tracking link was followed to the ad, and the ad page itself was never fetched.
   const first = ctx.records.listing(res.listings[0]!.id)!;
   assert.equal(first.url, 'https://www.leboncoin.fr/ad/locations/3111000111');
   assert.equal(first.externalId, '3111000111');
   assert.ok(first.searchId, 'tied to the search');
   assert.ok(!ctx.calls.some((u) => u.hostname === 'www.leboncoin.fr'));
-  // The agency studio does not fit the search (owner type, rooms): tracked, not pinged.
-  assert.equal(ctx.records.listing(res.listings[1]!.id)!.searchId, undefined);
   const sent = ctx.posts.filter((p) => p.url.hostname === 'api.telegram.org').map((p) => JSON.parse(p.body) as { chat_id: string; text: string });
   assert.equal(sent.length, 2);
   assert.equal(sent[0]!.chat_id, '42');
@@ -146,6 +144,20 @@ test('an alert email end to end: tracked, tied to the sublet search, scored, pin
   assert.match(status.text, /2 e-mail\(s\) traités, dont 2 alerte\(s\)/);
 });
 
+test('a personal mailbox: messages about other ads and newsletters are left alone', async () => {
+  const ctx = testContext();
+  await call(saveProperty, { name: 'Studio Toulon', project: 'sell', type: 'appartement', surface: 19, rooms: 1, price: 75000 }, ctx);
+  await call(recordAd, { property: 'Studio Toulon', platform: 'leboncoin', status: 'published', title: 'Studio 19m2 Toulon long terme' }, ctx);
+  const other = await ctx.intake.handle({ from: 'q1@messagerie.leboncoin.fr', fromName: 'MF via leboncoin', subject: 'Nouveau message pour "Asap Rocky Accor Paris" sur leboncoin', text: 'Bonjour Roman, Vous avez un nouveau message. « Tenez moi au courant » Répondre dans la messagerie' });
+  assert.equal(other.kind, 'ignore');
+  assert.match(other.summary, /aucun bien enregistré ne correspond/);
+  const promo = await ctx.intake.handle({ from: 'contact@conseils-projet.seloger.com', subject: 'Conditions Exclusives à Villejuif', html: '<a href="https://www.seloger.com/neuf/programme/villejuif-94/123.htm">Votre 3 pièces à partir de 1 400 €/mois, Villejuif 94800</a>' });
+  assert.equal(promo.listings.length, 0);
+  assert.equal(ctx.records.listings().total, 0);
+  assert.equal(ctx.records.leads(1).length, 0);
+  assert.equal(ctx.posts.filter((p) => p.url.hostname === 'api.telegram.org').length, 0);
+});
+
 test('emails from unlisted or forged senders are not read', async () => {
   const ctx = testContext();
   assert.equal((await ctx.intake.handle({ ...alertEmail(), from: 'promo@evil.example' })).summary, 'expéditeur hors liste');
@@ -157,6 +169,7 @@ test('contacts on the owner’s ad: lead created on the right property, reply dr
   const ctx = testContext();
   await call(saveProperty, { name: 'Studio Toulon', project: 'sell', type: 'appartement', surface: 19, rooms: 1, price: 75000 }, ctx);
   await call(recordAd, { property: 'Studio Toulon', platform: 'leboncoin', status: 'published', title: 'Studio 19m2 Toulon long terme', price: 75000 }, ctx);
+  await call(recordAd, { property: 'Studio Toulon', platform: 'seloger', status: 'published', url: 'https://www.seloger.com/annonces/achat/appartement/toulon-83/263121351.htm', price: 75000 }, ctx);
   const r = await call(ingestAlert, { from: 'x1y2@messagerie.leboncoin.fr', from_name: 'Camille_83 via leboncoin', subject: 'Nouveau message pour "Studio 19m2 Toulon long terme" sur leboncoin', body: fixtureText('lead-leboncoin.txt'), reply_to: 'x1y2@messagerie.leboncoin.fr' }, ctx);
   assert.match(r.text, /Contact : contact n° 1 Camille_83 \(Studio Toulon\)/);
   const tg = ctx.posts.filter((p) => p.url.hostname === 'api.telegram.org').map((p) => (JSON.parse(p.body) as { text: string }).text);
@@ -222,7 +235,7 @@ test('reading alerts through the Google connector feed: first run starts now, th
   at += 60_000;
   assert.equal(await w.poll(), 1);
   assert.equal(asked[0]!.searchParams.get('after'), String(Date.parse('2026-12-04T20:00:00Z') / 1000 - 600));
-  assert.equal(ctx.records.listings().total, 2);
+  assert.equal(ctx.records.listings().total, 1);
   assert.ok(ctx.posts.some((p) => p.url.hostname === 'api.telegram.org' && /Sous-location \d+\/100/.test(p.body)));
   at += 60_000;
   assert.equal(await w.poll(), 0, 'the same message is not handled twice');

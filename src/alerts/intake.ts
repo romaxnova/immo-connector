@@ -139,8 +139,8 @@ export class AlertIntake {
     const property = records.propertyOfAd({ title: lead.adTitle, url: lead.adUrl, reference: lead.adReference });
     const about = lead.adTitle ?? lead.adReference ?? lead.adUrl ?? 'une annonce';
     if (!property) {
-      const sent = await telegram.send(`📩 <b>Nouveau contact ${escapeHtml(lead.platform)}</b> pour « ${escapeHtml(about)} », que je ne sais pas rattacher à un bien (record_ad avec le titre exact de l’annonce le permettra).\n${escapeHtml(lead.name)} : ${escapeHtml(lead.message ?? '')}`);
-      return { kind: 'lead', summary: `contact de ${lead.name} pour « ${about} » : aucun bien correspondant`, listings: [], notified: sent ? 1 : 0 };
+      // A message about some other ad of the owner's (a bike, a ticket): not a property's lead, no ping.
+      return { kind: 'ignore', summary: `message de ${lead.name} pour « ${about} » : aucun bien enregistré ne correspond (record_ad avec le titre exact de l’annonce pour le rattacher)`, listings: [], notified: 0 };
     }
     const existing = records.findLead(property.id, lead.name, lead.platform);
     const saved = records.saveLead({
@@ -176,8 +176,11 @@ export class AlertIntake {
       }
       const data: ListingData = { ...c.data };
       const search = searches.find((s) => matchesSearch(s.criteria, s.places, data));
-      if (search && !data.project) data.project = search.criteria.project;
       const before = records.listingByRef(ref.portal, ref.externalId);
+      // Only ads that fit a saved search are tracked (newsletters and promotions come from the same senders);
+      // one already tracked is updated whatever it says now.
+      if (!search && !before) continue;
+      if (search && !data.project) data.project = search.criteria.project;
       const { listing, created, priceChange } = records.upsertListing({ portal: ref.portal, externalId: ref.externalId, url: ref.url, data, ...(search ? { searchId: search.id } : {}) });
       const line = `n° ${listing.id} [${listing.portal}] ${listingHeadline(listing.data)}${created ? '' : priceChange ? ` — prix ${eur(priceChange.from)} → ${eur(priceChange.to)}` : ' — déjà suivie'}`;
       out.push({ id: listing.id, created, line });
