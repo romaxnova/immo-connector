@@ -56,7 +56,8 @@ export function placeMatches(places: ResolvedPlace[], d: ListingData): boolean |
 export function matchesSearch(c: Criteria, places: ResolvedPlace[], d: ListingData): boolean {
   if (d.project && d.project !== c.project) return false;
   if (placeMatches(places, d) === false) return false;
-  if (d.type && d.type !== 'autre' && c.types?.length && !c.types.includes(d.type)) return false;
+  // A room in a shared flat ('autre') is not what a search for flats or houses wants.
+  if (d.type && c.types?.length && !c.types.includes(d.type as 'appartement' | 'maison')) return false;
   if (d.price !== undefined && ((c.price_max !== undefined && d.price > c.price_max) || (c.price_min !== undefined && d.price < c.price_min))) return false;
   if (d.surface !== undefined && ((c.surface_min !== undefined && d.surface < c.surface_min) || (c.surface_max !== undefined && d.surface > c.surface_max))) return false;
   if (d.rooms !== undefined && ((c.rooms_min !== undefined && d.rooms < c.rooms_min) || (c.rooms_max !== undefined && d.rooms > c.rooms_max))) return false;

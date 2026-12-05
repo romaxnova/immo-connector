@@ -16,7 +16,7 @@ import { draftMessage, type Profile } from '../analysis/messages.js';
 import type { ListingData } from '../portals/listing.js';
 import { identifyListing } from '../portals/listing.js';
 import type { Listing, Records, SavedSearch } from '../store/records.js';
-import { classify, extractAdCandidates, extractLead, isAllowedSender, passesAuthentication, resolveLink, type InboundEmail } from './extract.js';
+import { classify, extractAdCandidates, extractLead, isAllowedSender, isListingUrl, passesAuthentication, resolveLink, type InboundEmail } from './extract.js';
 import { escapeHtml, type Telegram } from './telegram.js';
 
 export interface IntakeDeps {
@@ -166,8 +166,17 @@ export class AlertIntake {
     const out: IntakeResult['listings'] = [];
     let notified = 0;
     for (const c of candidates) {
-      let url = c.url;
-      if (config.alerts.resolveLinks) url = await resolveLink(url, config.alerts.senders, this.d.fetchImpl ?? fetch);
+      // The first of the block's links (at most three tried) that leads to an ad's page; a block whose links lead
+      // nowhere like an ad (the search's own criteria, a home page, a settings page) is not an ad.
+      let url: string | undefined;
+      for (const link of c.links.slice(0, 3)) {
+        const target = isListingUrl(link) ? link : config.alerts.resolveLinks ? await resolveLink(link, config.alerts.senders, this.d.fetchImpl ?? fetch) : link;
+        if (isListingUrl(target)) {
+          url = target;
+          break;
+        }
+      }
+      if (!url) continue;
       let ref;
       try {
         ref = identifyListing(url);

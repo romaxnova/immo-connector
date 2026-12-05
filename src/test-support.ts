@@ -61,6 +61,18 @@ export interface Route {
 
 const q = (u: URL, k: string) => u.searchParams.get(k) ?? '';
 
+/** SeLoger's click-tracking links of the recorded alert emails, each to the ad it was recorded leading to. */
+function selogerRedirects(): Route[] {
+  const routes: Route[] = [];
+  for (const name of ['seloger-alert-created', 'seloger-alert-alternatives']) {
+    const { redirects } = fixture(`${name}.json`) as { redirects: Record<string, string> };
+    for (const [token, location] of Object.entries(redirects)) {
+      routes.push({ match: (u) => u.hostname === 'click.by.seloger.com' && u.searchParams.get('qs') === token && u.searchParams.get('f') === name, status: 302, body: '', headers: { location } });
+    }
+  }
+  return routes;
+}
+
 export function defaultRoutes(): Route[] {
   const ban = (u: URL) => u.hostname === 'data.geopf.fr' && u.pathname === '/geocodage/search';
   return [
@@ -73,6 +85,7 @@ export function defaultRoutes(): Route[] {
     { match: (u) => u.hostname === 'data.insideairbnb.com' && u.pathname.endsWith('/2026-09-16/data/listings.csv'), body: fixtureText('insideairbnb-roquette.csv'), contentType: 'text/csv' },
     { match: (u) => u.hostname === 'click.leboncoin.fr' && u.pathname === '/t/abc111', status: 302, body: '', headers: { location: 'https://www.leboncoin.fr/ad/locations/3111000111?utm_source=alert' } },
     { match: (u) => u.hostname === 'api.telegram.org', body: { ok: true } },
+    ...selogerRedirects(),
     { match: (u) => ban(u) && /sansoulet/i.test(q(u, 'q')), body: fixture('ban-address-sansoulet.json') },
     { match: (u) => ban(u) && /roquette/i.test(q(u, 'q')), body: fixture('ban-address-roquette.json') },
     { match: (u) => u.hostname === 'data.geopf.fr' && u.pathname === '/geocodage/reverse', body: fixture('ban-reverse.json') },

@@ -6,6 +6,7 @@
  * authentication checks is dropped, tracking links are followed only on those senders' own domains,
  * and what is extracted is facts (numbers, a title, a message), stored as data.
  */
+import { parse as parseHtml, HTMLElement, type Node } from 'node-html-parser';
 import { extractFromText, htmlToText, identifyListing, type ListingData } from '../portals/listing.js';
 
 export interface InboundEmail {
@@ -21,6 +22,8 @@ export interface InboundEmail {
 
 export interface AdCandidate {
   url: string;
+  /** The block's links, most likely to lead to the ad first. */
+  links: string[];
   /** Text of the ad's block in the email. */
   context: string;
   data: ListingData;
@@ -57,6 +60,7 @@ export function passesAuthentication(authResults: string | undefined): boolean {
 const LISTING_PATTERNS: RegExp[] = [
   /^https:\/\/(www\.)?leboncoin\.fr\/(ad\/[a-z_]+\/\d{6,}|[a-z_]+\/\d{6,}\.htm)/i,
   /^https:\/\/(www\.)?seloger\.com\/annonces\/.+\d{6,}\.htm/i,
+  /^https:\/\/(www\.)?seloger\.com\/annonce\/(location|achat|vente)\/.+\/[A-Z0-9]{8,}(\?|\/|$)/i,
   /^https:\/\/(www\.)?bellesdemeures\.com\/annonces\/.+\d{6,}\.htm/i,
   /^https:\/\/(www\.)?pap\.fr\/annonces\/.+-r\d{6,}/i,
   /^https:\/\/(www\.)?bienici\.com\/annonce\//i,
@@ -90,55 +94,103 @@ export function unwrapLink(href: string): string {
 const SKIP_LINK = /(unsubscribe|desinscri|désinscri|preferences|mentions-legales|cgu|confidentialit|facebook\.com|instagram\.com|twitter\.com|linkedin\.com|apps\.apple\.com|play\.google\.com|mailto:|tel:)/i;
 
 /**
- * The ads of an alert email. Each ad's block is found from its links: the links pointing to the same
- * address are grouped, with the text in and after them, and a block is kept when it reads like an ad
- * (a price) or its address is an ad's.
+ * The ads of an alert email. In HTML, an ad is the smallest block of the email that holds one price, a
+ * surface or a number of rooms, and at least one link: portals give each line of an ad its own tracking
+ * link (SeLoger), or one link for the whole card (Leboncoin), so links alone do not delimit ads. The
+ * block's links are kept in the order most likely to lead to the ad ("Voir l'annonce" first); whether
+ * one does is settled when the links are followed.
  */
 export function extractAdCandidates(email: InboundEmail): AdCandidate[] {
-  const groups = new Map<string, string[]>();
-  const order: string[] = [];
-  const add = (url: string, text: string) => {
-    if (!url || SKIP_LINK.test(url) || !/^https?:\/\//i.test(url)) return;
-    const list = groups.get(url);
-    if (list) list.push(text);
-    else {
-      groups.set(url, [text]);
-      order.push(url);
-    }
-  };
-  if (email.html) {
-    const re = /<a\b[^>]*?href\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
-    const anchors = [...email.html.matchAll(re)];
-    anchors.forEach((m, i) => {
-      const url = unwrapLink(m[1]!);
-      const inner = htmlToText(m[2]!.replace(/<img\b[^>]*?alt\s*=\s*["']([^"']*)["'][^>]*>/gi, ' $1 '));
-      const end = m.index + m[0].length;
-      const nextStart = anchors[i + 1]?.index ?? Math.min(email.html!.length, end + 1500);
-      const after = htmlToText(email.html!.slice(end, nextStart)).slice(0, 300);
-      add(url, `${inner}\n${after}`);
-    });
-  } else if (email.text) {
-    const lines = email.text.split('\n');
-    lines.forEach((line, i) => {
-      for (const m of line.matchAll(/https?:\/\/[^\s<>"')]+/g)) add(unwrapLink(m[0]), lines.slice(Math.max(0, i - 4), i + 3).join('\n').replace(/https?:\/\/\S+/g, ' '));
-    });
-  }
   const out: AdCandidate[] = [];
-  for (const url of order) {
-    const context = groups
-      .get(url)!
-      .join('\n')
-      .replace(/[ \t]+/g, ' ')
-      .replace(/\n\s*\n+/g, '\n')
-      .trim();
-    const looksLikeAd = /\d[\d .  ]*\s*€/.test(context) && /(m²|m2|pi[eè]ces?|studio|appartement|maison|chambre|\bT\d\b|\bF\d\b)/i.test(context);
-    if (!isListingUrl(url) && !looksLikeAd) continue;
-    const data = extractFromText(context);
-    const title = context.split('\n').map((l) => l.trim()).find((l) => l.length >= 6 && l.length <= 120 && !/^\d[\d .]*\s*€/.test(l));
-    if (title) data.title = title;
-    out.push({ url, context: context.slice(0, 1200), data });
+  if (email.html) {
+    for (const block of adBlocks(email.html)) {
+      const context = block.text;
+      const data = extractFromText(context);
+      const title = context
+        .split('\n')
+        .map((l) => l.trim())
+        .find((l) => l.length >= 6 && l.length <= 120 && !/\d[\d .\u00a0\u202f]*\s*€/.test(l) && !/^(voir l|nouveau|localisation diff|à louer$|à vendre$|charges comprises|hors charges|honoraires|frais d)/i.test(l) && !/^\d+\s*pi[eè]ces?/i.test(l));
+      if (title) data.title = title;
+      if (/\bchambre (à|dans|en)\b|^chambre\b|colocation/i.test(title ?? '')) data.type = 'autre';
+      out.push({ url: block.links[0]!, links: block.links, context: context.slice(0, 1200), data });
+    }
+    return out;
+  }
+  if (email.text) {
+    // Text only: each link with the lines around it.
+    const lines = email.text.split('\n');
+    const seen = new Set<string>();
+    lines.forEach((line, i) => {
+      for (const m of line.matchAll(/https?:\/\/[^\s<>"')]+/g)) {
+        const url = unwrapLink(m[0]);
+        if (seen.has(url) || SKIP_LINK.test(url)) continue;
+        seen.add(url);
+        const context = lines.slice(Math.max(0, i - 4), i + 3).join('\n').replace(/https?:\/\/\S+/g, ' ').replace(/[ \t]+/g, ' ').trim();
+        if (!isListingUrl(url) && !looksLikeAd(context)) continue;
+        out.push({ url, links: [url], context: context.slice(0, 1200), data: extractFromText(context) });
+      }
+    });
   }
   return out;
+}
+
+const SKIP_LABEL = /(d[ée]sabonn|d[ée]sinscri|arr[êe]ter|d[ée]sactiv|g[ée]rer|pr[ée]f[ée]rences|unsubscribe|supprimer|modifier)/i;
+
+const PRICE_RE = /\d{1,3}(?:[ .\u00a0\u202f]\d{3})*(?:,\d{1,2})?\s*€/g;
+
+function looksLikeAd(text: string): boolean {
+  return /\d[\d .\u00a0\u202f]*\s*€/.test(text) && /(m²|m2|pi[eè]ces?|studio|appartement|maison|chambre|\bT\d\b|\bF\d\b)/i.test(text);
+}
+
+/** Blocks of an HTML email that each hold one ad: text (one line per element) and the links in it, best first. */
+export function adBlocks(html: string): Array<{ text: string; links: string[] }> {
+  const root = parseHtml(html, { blockTextElements: { script: false, style: false, noscript: false } });
+  const isAd = (el: HTMLElement): boolean => {
+    const t = el.textContent.replace(/\s+/g, ' ');
+    const prices = t.match(PRICE_RE) ?? [];
+    // Search criteria ("jusqu'à 2 000 €") are not an ad's price.
+    if (prices.length !== 1 || /jusqu['’]à\s*\d|budget max/i.test(t)) return false;
+    return /(m²|m2|pi[eè]ces?|studio|\bT\d\b|\bF\d\b)/i.test(t) && el.querySelector('a[href]') !== null;
+  };
+  const blocks: HTMLElement[] = [];
+  const walk = (el: HTMLElement) => {
+    const kids = el.childNodes.filter((c): c is HTMLElement => c instanceof HTMLElement);
+    const inner = kids.filter(isAdOrHasAd);
+    if (inner.length) inner.forEach(walk);
+    else if (isAd(el)) blocks.push(el);
+  };
+  const memo = new Map<HTMLElement, boolean>();
+  function isAdOrHasAd(el: HTMLElement): boolean {
+    const hit = memo.get(el);
+    if (hit !== undefined) return hit;
+    const t = el.textContent;
+    const r = (t.match(PRICE_RE)?.length ?? 0) >= 1 && el.querySelector('a[href]') !== null && (isAd(el) || el.childNodes.some((c) => c instanceof HTMLElement && isAdOrHasAd(c)));
+    memo.set(el, r);
+    return r;
+  }
+  walk(root);
+  return blocks.map((el) => {
+    const lines: string[] = [];
+    const collect = (n: Node) => {
+      if (n instanceof HTMLElement) {
+        if (n.tagName === 'IMG') return;
+        n.childNodes.forEach(collect);
+        if (/^(P|DIV|TR|TD|LI|H\d|BR|TABLE|A|SPAN)$/.test(n.tagName)) lines.push('\n');
+      } else lines.push(n.textContent ?? '');
+    };
+    collect(el);
+    const text = decodeEntities(lines.join(''))
+      .replace(/&nbsp;/g, ' ')
+      .replace(/[ \t\u00a0]+/g, ' ')
+      .replace(/ *\n[ \n]*/g, '\n')
+      .trim();
+    const anchors = el.querySelectorAll('a[href]').map((a) => ({ url: unwrapLink(a.getAttribute('href') ?? ''), text: a.textContent.trim() }));
+    // Tracking links hide where they go: a link's own words say whether following it could change something (unsubscribe, stop an alert).
+    const usable = anchors.filter((a) => /^https?:\/\//i.test(a.url) && !SKIP_LINK.test(a.url) && !SKIP_LABEL.test(a.text));
+    const ranked = [...usable.filter((a) => isListingUrl(a.url)), ...usable.filter((a) => /^voir (l['’]annonce|le bien|l['’]offre)/i.test(a.text)), ...usable];
+    const links = [...new Set(ranked.map((a) => a.url))];
+    return { text, links };
+  }).filter((b) => b.links.length > 0);
 }
 
 /**

@@ -78,7 +78,7 @@ export function identifyListing(url: string): ListingRef {
   const path = u.pathname;
   let id: string | undefined;
   if (portal === 'leboncoin') id = /\/(?:ad\/[a-z_]+\/|[a-z_]+\/)?(\d{6,})(?:\.htm)?\/?$/.exec(path)?.[1];
-  else if (portal === 'seloger' || portal === 'bellesdemeures') id = /\/(\d{6,})\.htm/.exec(path)?.[1] ?? /\/(\d{6,})\/?$/.exec(path)?.[1];
+  else if (portal === 'seloger' || portal === 'bellesdemeures') id = /\/(\d{6,})\.htm/.exec(path)?.[1] ?? /\/annonce\/[a-z]+\/.+\/([A-Z0-9]{8,})\/?$/i.exec(path)?.[1] ?? /\/(\d{6,})\/?$/.exec(path)?.[1];
   else if (portal === 'logic-immo') id = /detail-[a-z]+-([0-9a-f-]{8,})\.htm/i.exec(path)?.[1];
   else if (portal === 'pap') id = /-r(\d{6,})\/?$/.exec(path)?.[1];
   else if (portal === 'bienici') id = /\/annonce\/[^/]+\/[^/]+\/[^/]+\/[^/]+\/([^/?]+)/.exec(path)?.[1] ?? /\/annonce\/(?:.*\/)?([^/?]+)$/.exec(path)?.[1];

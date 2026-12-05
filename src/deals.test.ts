@@ -244,3 +244,43 @@ test('reading alerts through the Google connector feed: first run starts now, th
   await refused.poll();
   assert.match(refused.state.lastError ?? '', /refuse le jeton/);
 });
+
+/** A recorded SeLoger email, its tracking links tagged with the fixture's name so the fake redirects tell them apart. */
+function selogerEmail(name: 'seloger-alert-created' | 'seloger-alert-alternatives') {
+  const meta = JSON.parse(fixtureText(`${name}.json`)) as { subject: string; from: string };
+  return { from: meta.from, subject: meta.subject, html: fixtureText(`${name}.html`).replace(/(click\.by\.seloger\.com\/\?qs=t\d+)/g, `$1&amp;f=${name}`) };
+}
+
+test('SeLoger alert emails (recorded): one block per ad, each line of it its own tracking link', () => {
+  const alt = extractAdCandidates(selogerEmail('seloger-alert-alternatives'));
+  assert.equal(alt.length, 2);
+  assert.deepEqual(alt.map((a) => [a.data.type, a.data.price, a.data.rooms, a.data.surface, a.data.postcode]), [['autre', 1300, 9, 180, '75009'], ['autre', 1195, 7, 190, '75017']]);
+  assert.match(alt[0]!.data.title ?? '', /^Chambre à Faubourg Montmartre/);
+  const created = extractAdCandidates(selogerEmail('seloger-alert-created'));
+  assert.equal(created.length, 1, 'the search criteria (« jusqu’à 2 000 € ») are not an ad; the duplex without a price is skipped');
+  assert.deepEqual([created[0]!.data.type, created[0]!.data.price, created[0]!.data.rooms, created[0]!.data.surface, created[0]!.data.postcode], ['appartement', 1716, 3, 51.2, '75001']);
+  assert.ok(created[0]!.links.every((l) => l.startsWith('https://click.by.seloger.com/')));
+});
+
+test('SeLoger alerts end to end: a matching ad is pinged with its real address, suggestions elsewhere and footer links are left alone', async () => {
+  const ctx = testContext();
+  const saved = await call(saveSearch, { name: 'Paris centre 2 ch', project: 'rent', places: ['75001'], types: ['appartement'], rooms_min: 3, surface_min: 45, price_max: 2000, goal: 'sublet' }, ctx);
+  assert.equal(saved.isError, false, saved.text);
+  const alt = await ctx.intake.handle({ ...selogerEmail('seloger-alert-alternatives'), authResults: 'dkim=pass' });
+  assert.equal(alt.kind, 'alert');
+  assert.equal(alt.listings.length, 0, 'rooms in the 9th and 17th fit no search');
+  const created = await ctx.intake.handle(selogerEmail('seloger-alert-created'));
+  assert.equal(created.listings.length, 1);
+  const l = ctx.records.listing(created.listings[0]!.id)!;
+  assert.equal(l.portal, 'seloger');
+  assert.equal(l.externalId, '267KFNPE53N3');
+  assert.equal(l.url, 'https://www.seloger.com/annonce/location/ile-de-france/paris-75/paris-75000/267KFNPE53N3');
+  const pings = ctx.posts.filter((p) => p.url.hostname === 'api.telegram.org').map((p) => (JSON.parse(p.body) as { text: string }).text);
+  assert.equal(pings.length, 2);
+  assert.match(pings[0]!, /T3 · 51 m² · 1 716 €\/mois · Paris 1er arrondissement 75001/);
+  assert.match(pings[0]!, /seloger\.com\/annonce\/location\/.*267KFNPE53N3/);
+  // Only ad links were followed: never the footer's (unsubscribe, stop the alert, manage alerts).
+  const followed = ctx.calls.filter((u) => u.hostname === 'click.by.seloger.com').map((u) => u.searchParams.get('qs'));
+  const allowed = new Set([...Object.keys((JSON.parse(fixtureText('seloger-alert-created.json')) as { redirects: object }).redirects), ...Object.keys((JSON.parse(fixtureText('seloger-alert-alternatives.json')) as { redirects: object }).redirects)]);
+  assert.ok(followed.length > 0 && followed.every((t) => allowed.has(t!)), `followed ${followed.join(',')}`);
+});
