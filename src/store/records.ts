@@ -62,6 +62,30 @@ export interface Ad {
   updatedAt: number;
 }
 
+export interface BrowserTask {
+  id: number;
+  kind: 'details' | 'contact';
+  listingId: number;
+  message?: string;
+  status: 'pending' | 'done' | 'failed' | 'cancelled';
+  note?: string;
+  createdAt: number;
+  doneAt?: number;
+}
+
+function toTask(r: Record<string, unknown>): BrowserTask {
+  return {
+    id: Number(r['id']),
+    kind: String(r['kind']) as BrowserTask['kind'],
+    listingId: Number(r['listing_id']),
+    message: r['message'] == null ? undefined : String(r['message']),
+    status: String(r['status']) as BrowserTask['status'],
+    note: r['note'] == null ? undefined : String(r['note']),
+    createdAt: Number(r['created_at']),
+    doneAt: r['done_at'] == null ? undefined : Number(r['done_at']),
+  };
+}
+
 export interface Lead {
   id: number;
   propertyId: number;
@@ -129,6 +153,48 @@ export class Records {
   findLead(propertyId: number, name: string, platform: string): Lead | undefined {
     const r = this.db.prepare('SELECT * FROM leads WHERE property_id = ? AND name = ? AND platform = ? ORDER BY id DESC LIMIT 1').get(propertyId, name, platform) as Row | undefined;
     return r ? this.toLead(r) : undefined;
+  }
+
+  // ---- browser tasks (for the owner's desktop browser) and Telegram links ----
+
+  addBrowserTask(kind: 'details' | 'contact', listingId: number, message?: string): BrowserTask {
+    // One pending task of a kind per listing: asking twice does not queue it twice (a new message replaces the old).
+    const cur = this.db.prepare("SELECT id FROM browser_tasks WHERE kind = ? AND listing_id = ? AND status = 'pending'").get(kind, listingId) as Row | undefined;
+    if (cur) {
+      if (message !== undefined) this.db.prepare('UPDATE browser_tasks SET message = ? WHERE id = ?').run(message, Number(cur['id']));
+      return this.browserTask(Number(cur['id']))!;
+    }
+    const id = Number(this.db.prepare('INSERT INTO browser_tasks (kind, listing_id, message, created_at) VALUES (?, ?, ?, ?)').run(kind, listingId, message ?? null, this.clock()).lastInsertRowid);
+    return this.browserTask(id)!;
+  }
+
+  browserTask(id: number): BrowserTask | undefined {
+    const r = this.db.prepare('SELECT * FROM browser_tasks WHERE id = ?').get(id) as Row | undefined;
+    return r ? toTask(r) : undefined;
+  }
+
+  browserTasks(status = 'pending', limit = 20): BrowserTask[] {
+    return (this.db.prepare('SELECT * FROM browser_tasks WHERE status = ? ORDER BY id LIMIT ?').all(status, limit) as Row[]).map(toTask);
+  }
+
+  finishBrowserTask(id: number, status: 'done' | 'failed' | 'cancelled', note?: string): BrowserTask | undefined {
+    this.db.prepare('UPDATE browser_tasks SET status = ?, note = ?, done_at = ? WHERE id = ?').run(status, note ?? null, this.clock(), id);
+    return this.browserTask(id);
+  }
+
+  linkTelegramMessage(messageId: number, listingId: number): void {
+    this.db.prepare('INSERT OR REPLACE INTO telegram_messages (message_id, listing_id, sent_at) VALUES (?, ?, ?)').run(messageId, listingId, this.clock());
+    this.db.prepare('DELETE FROM telegram_messages WHERE sent_at < ?').run(this.clock() - 60 * 86_400);
+  }
+
+  lastTelegramMessageOf(listingId: number): number | undefined {
+    const r = this.db.prepare('SELECT message_id FROM telegram_messages WHERE listing_id = ? ORDER BY sent_at DESC, message_id DESC LIMIT 1').get(listingId) as Row | undefined;
+    return r ? Number(r['message_id']) : undefined;
+  }
+
+  listingOfTelegramMessage(messageId: number): number | undefined {
+    const r = this.db.prepare('SELECT listing_id FROM telegram_messages WHERE message_id = ?').get(messageId) as Row | undefined;
+    return r ? Number(r['listing_id']) : undefined;
   }
 
   // ---- searches ----

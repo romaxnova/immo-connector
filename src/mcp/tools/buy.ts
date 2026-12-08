@@ -262,6 +262,11 @@ export const addListing = defineTool({
         out.push(sc ? `Sous-location ${sc.result.score}/100 — ${sc.line}.` : 'Sous-location : pas de score (il faut le loyer, le nombre de pièces et un lieu couvert par les données Airbnb).');
       }
     }
+    // Page read (for a browser task, or by hand): the details go to Telegram, and a waiting read is done.
+    if (a.content && s?.criteria.goal === 'sublet') {
+      await ctx.intake.notifyDetails(listing);
+      for (const t of ctx.records.browserTasks('pending', 100)) if (t.kind === 'details' && t.listingId === listing.id) ctx.records.finishBrowserTask(t.id, 'done', 'page lue');
+    }
     const dups = duplicates(ctx, listing);
     if (dups.length) out.push(`Peut-être le même bien que : ${dups.map((x) => `n° ${x.id} [${x.portal}] ${euros(x.data.price)}`).join(' ; ')}.`);
     const flags = redFlags(listing.data.description ?? '');

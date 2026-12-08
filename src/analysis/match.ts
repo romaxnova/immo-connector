@@ -48,7 +48,8 @@ export function placeMatches(places: ResolvedPlace[], d: ListingData): boolean |
       // A whole city given by name covers its arrondissements' postcodes (Paris 750xx, Lyon 6900x, Marseille 130xx).
       if (p.insee && ['75056', '69123', '13055'].includes(p.insee) && d.postcode.startsWith(p.insee.slice(0, 2)) && /^(750|6900|130)/.test(d.postcode)) return true;
     }
-    if (d.city && (p.city || p.label) && norm(d.city) === norm(p.city ?? p.label)) return true;
+    // The town's name only when the ad gives no postcode: "Paris 9e" and "Paris 1er" share the name Paris.
+    if (!d.postcode && d.city && (p.city || p.label) && norm(d.city) === norm(p.city ?? p.label)) return true;
   }
   return false;
 }

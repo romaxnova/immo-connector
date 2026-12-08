@@ -5,11 +5,12 @@
 import * as z from 'zod';
 import { filterSales, stats } from '../../data/dvf.js';
 import { DEFAULT_COSTS, PARIS_NIGHTS_CAP, bedroomsOf, subletMargin } from '../../analysis/sublet.js';
+import { DEFAULT_SUBLET_RULES, HOT_ZONES, type SubletRules } from '../../analysis/sublet-fit.js';
 import { MESSAGE_KINDS, draftMessage, type Profile } from '../../analysis/messages.js';
 import type { ListingData } from '../../portals/listing.js';
 import { LEAD_STATUSES } from '../../store/records.js';
 import { defineTool, textResult, ToolInputError } from '../registry.js';
-import { dateFr, euros, placeParam, resolvePlace } from './common.js';
+import { dateFr, euros, placeParam, resolvePlace, today } from './common.js';
 
 const WRITE = { readOnlyHint: false, destructiveHint: false, idempotentHint: true } as const;
 const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true } as const;
@@ -147,7 +148,7 @@ export const draftMessageTool = defineTool({
   name: 'draft_message',
   title: 'Draft a message',
   description:
-    'A first message ready to send about a tracked listing, from the saved profile: sublet_inquiry (to a landlord, stating the short-let subletting project and asking for written consent), rent_inquiry, buy_inquiry, seller_outreach (to a private seller, offering the comparison with recorded sales), or lead_reply (to someone who answered the user’s ad, with viewing slots). Send it through the site’s messaging in the user’s browser or by email, after the user has read it; then update_listing status contacted.',
+    'A first message ready to send about a tracked listing, from the saved profile: sublet_inquiry (to a landlord: interest in the flat and a video visit; the project is discussed by phone), rent_inquiry, buy_inquiry, seller_outreach (to a private seller, offering the comparison with recorded sales), or lead_reply (to someone who answered the user’s ad, with viewing slots). Send it through the site’s messaging in the user’s browser or by email, after the user has read it; then update_listing status contacted.',
   inputSchema: {
     kind: z.enum(MESSAGE_KINDS),
     listing_id: z.number().int().min(1).optional().describe('Tracked listing the message is about.'),
@@ -278,6 +279,83 @@ export const planVisits = defineTool({
       ]
         .filter(Boolean)
         .join('\n'),
+    );
+  },
+});
+
+export const browserTasks = defineTool({
+  name: 'browser_tasks',
+  title: 'Tasks for the desktop browser',
+  description:
+    'Work waiting for the user’s desktop browser (Claude in Chrome), queued from their Telegram replies and from new ads: "details" = open the ad and pass its full page text to add_listing (lease type and length, deposit, agency fees, charges, availability are read from it, and an updated card goes to Telegram); "contact" = open the ad, use the site’s own contact or message form to send exactly the given message (logged in as the user), then report. Call complete_browser_task after each. The user asked for each contact from Telegram: send the text as given, nothing else, and never pay or accept anything on the site.',
+  inputSchema: { status: z.enum(['pending', 'done', 'failed']).optional().describe('Default pending.') },
+  annotations: READ,
+  async handler(a, ctx) {
+    const tasks = ctx.records.browserTasks(a.status ?? 'pending', 30);
+    if (!tasks.length) return textResult(a.status && a.status !== 'pending' ? 'Aucune tâche.' : 'Rien à faire pour le navigateur.');
+    const out = tasks.map((t) => {
+      const l = ctx.records.listing(t.listingId);
+      const what = t.kind === 'contact' ? `ENVOYER ce message sur l’annonce :\n---\n${t.message ?? ''}\n---` : 'LIRE l’annonce et passer le texte de la page à add_listing';
+      return `Tâche ${t.id} · ${t.kind} · annonce n° ${t.listingId} [${l?.portal ?? '?'}] ${l?.data.title ?? ''}\n${l?.url ?? '(adresse inconnue)'}\n${what}${t.note ? `\nNote : ${t.note}` : ''}`;
+    });
+    return textResult(`${tasks.length} tâche(s) :\n\n${out.join('\n\n')}`);
+  },
+});
+
+export const completeBrowserTask = defineTool({
+  name: 'complete_browser_task',
+  title: 'Complete a browser task',
+  description: 'Marks a browser task done or failed (with a short note: why it failed, or what the site answered). A sent contact sets the ad to "contacted"; the user is told on Telegram either way.',
+  inputSchema: {
+    id: z.number().int().min(1),
+    status: z.enum(['done', 'failed', 'cancelled']),
+    note: z.string().max(500).optional(),
+  },
+  annotations: WRITE,
+  async handler(a, ctx) {
+    const t = ctx.records.browserTask(a.id);
+    if (!t) throw new ToolInputError(`Aucune tâche n° ${a.id}.`);
+    ctx.records.finishBrowserTask(a.id, a.status, a.note);
+    const l = ctx.records.listing(t.listingId);
+    if (t.kind === 'contact' && a.status === 'done') ctx.records.updateListing(t.listingId, { status: 'contacted', notes: `${today(ctx)} — message envoyé : ${t.message ?? ''}`, appendNote: true });
+    const replyTo = ctx.records.lastTelegramMessageOf(t.listingId);
+    const label = t.kind === 'contact' ? 'Message' : 'Lecture de l’annonce';
+    const html =
+      a.status === 'done'
+        ? `${t.kind === 'contact' ? '✅ Message envoyé' : '📋 Annonce lue'} · n° ${t.listingId}${l ? ` [${l.portal}]` : ''}${a.note ? `\n${a.note}` : ''}`
+        : `⚠️ ${label} ${a.status === 'failed' ? 'impossible' : 'annulée'} · n° ${t.listingId}${a.note ? ` : ${a.note}` : ''}`;
+    // A details task's result is the updated card, sent by add_listing: no second message for it.
+    if (!(t.kind === 'details' && a.status === 'done')) await ctx.telegram.send(html.replace(/&/g, '&amp;').replace(/</g, '&lt;'), { silent: true, ...(replyTo ? { replyTo } : {}) });
+    return textResult(`Tâche ${a.id} : ${a.status}.`);
+  },
+});
+
+export const subletRulesTool = defineTool({
+  name: 'sublet_rules',
+  title: 'Sublet rules',
+  description: 'The rules new ads are scored on for a sublet search: maximum rent, minimum bedrooms and lease length, maximum deposit and agency fees in months of rent, and the legal cap on agency fees per m². With no field, shows them; with fields, changes them.',
+  inputSchema: {
+    max_rent: z.number().int().min(200).max(20000).optional(),
+    min_bedrooms: z.number().int().min(0).max(6).optional(),
+    min_lease_months: z.number().int().min(1).max(36).optional(),
+    max_deposit_months: z.number().min(0).max(3).optional(),
+    max_fees_months: z.number().min(0).max(3).optional(),
+    max_fees_per_m2: z.number().min(0).max(50).optional(),
+  },
+  annotations: WRITE,
+  async handler(a, ctx) {
+    const cur = { ...DEFAULT_SUBLET_RULES, ...(ctx.records.setting<Partial<SubletRules>>('sublet.rules') ?? {}) };
+    const next: SubletRules = {
+      maxRent: a.max_rent ?? cur.maxRent,
+      minBedrooms: a.min_bedrooms ?? cur.minBedrooms,
+      minLeaseMonths: a.min_lease_months ?? cur.minLeaseMonths,
+      maxDepositMonths: a.max_deposit_months ?? cur.maxDepositMonths,
+      maxFeesMonths: a.max_fees_months ?? cur.maxFeesMonths,
+      maxFeesPerM2: a.max_fees_per_m2 ?? cur.maxFeesPerM2,
+    };
+    if (Object.values(a).some((v) => v !== undefined)) ctx.records.setSetting('sublet.rules', next);
+    return textResult(
+      `Règles sous-location : loyer ≤ ${euros(next.maxRent)}, ${next.minBedrooms} chambres minimum, bail d’au moins ${next.minLeaseMonths} mois, dépôt ≤ ${next.maxDepositMonths} mois, honoraires ≤ ${next.maxFeesMonths} mois et ≤ ${next.maxFeesPerM2} €/m² (au-delà : hors cadre légal). Zones : ${HOT_ZONES.map((z) => `${z.name} (${z.tier})`).join(', ')}.`,
     );
   },
 });

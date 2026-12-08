@@ -81,10 +81,10 @@ export function defaultRoutes(): Route[] {
     { match: (u) => ban(u) && q(u, 'type') === 'municipality' && /^paris$/i.test(q(u, 'q')), body: fixture('ban-town-paris.json') },
     { match: (u) => ban(u) && q(u, 'type') === 'municipality' && /75011/.test(q(u, 'q')), body: fixture('ban-town-paris11.json') },
     { match: (u) => ban(u) && q(u, 'type') === 'municipality' && q(u, 'q') === '75001', body: fixture('ban-town-75001.json') },
+    { match: (u) => ban(u) && q(u, 'type') === 'municipality' && q(u, 'q') === '75003', body: fixture('ban-town-75003.json') },
     { match: (u) => u.hostname === 'insideairbnb.com', body: fixtureText('insideairbnb-index.html'), contentType: 'text/html' },
     { match: (u) => u.hostname === 'data.insideairbnb.com' && u.pathname.endsWith('/2026-09-16/data/listings.csv'), body: fixtureText('insideairbnb-roquette.csv'), contentType: 'text/csv' },
     { match: (u) => u.hostname === 'click.leboncoin.fr' && u.pathname === '/t/abc111', status: 302, body: '', headers: { location: 'https://www.leboncoin.fr/ad/locations/3111000111?utm_source=alert' } },
-    { match: (u) => u.hostname === 'api.telegram.org', body: { ok: true } },
     ...selogerRedirects(),
     { match: (u) => ban(u) && /sansoulet/i.test(q(u, 'q')), body: fixture('ban-address-sansoulet.json') },
     { match: (u) => ban(u) && /roquette/i.test(q(u, 'q')), body: fixture('ban-address-roquette.json') },
@@ -104,21 +104,28 @@ export function defaultRoutes(): Route[] {
 export function fakeFetch(routes: Route[] = defaultRoutes()) {
   const calls: URL[] = [];
   const posts: Array<{ url: URL; body: string }> = [];
+  const telegramUpdates: unknown[] = [];
+  let telegramId = 100;
   const impl = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
     calls.push(url);
     if (init?.method === 'POST' && typeof init.body === 'string') posts.push({ url, body: init.body });
+    // Telegram's bot API: every message gets the next id; replies queued by a test come back once from getUpdates.
+    if (url.hostname === 'api.telegram.org') {
+      const result = url.pathname.endsWith('/sendMessage') ? { message_id: ++telegramId } : url.pathname.endsWith('/getUpdates') ? telegramUpdates.splice(0) : true;
+      return new Response(JSON.stringify({ ok: true, result }), { headers: { 'content-type': 'application/json' } });
+    }
     const route = routes.find((r) => r.match(url));
     if (!route) return new Response('Not found', { status: 404, headers: { 'content-type': 'text/plain' } });
     const body = typeof route.body === 'string' ? route.body : JSON.stringify(route.body);
     return new Response(route.status && route.status >= 300 && route.status < 400 ? null : body, { status: route.status ?? 200, headers: { 'content-type': route.contentType ?? 'application/json', ...route.headers } });
   }) as typeof fetch;
-  return { impl, calls, posts };
+  return { impl, calls, posts, telegramUpdates };
 }
 
-export function testContext(opts: { routes?: Route[]; env?: Record<string, string>; now?: Date } = {}): ToolContext & { calls: URL[]; posts: Array<{ url: URL; body: string }> } {
+export function testContext(opts: { routes?: Route[]; env?: Record<string, string>; now?: Date } = {}): ToolContext & { calls: URL[]; posts: Array<{ url: URL; body: string }>; telegramUpdates: unknown[] } {
   const config = testConfig(opts.env);
-  const { impl, calls, posts } = fakeFetch(opts.routes);
+  const { impl, calls, posts, telegramUpdates } = fakeFetch(opts.routes);
   const at = opts.now ?? RECORDED_AT;
   const db = openDatabase(':memory:');
   const http = new Http({ log: silentLogger, db, fetchImpl: impl, now: () => at.getTime(), lookupTtlSeconds: 3600 });
@@ -144,7 +151,13 @@ export function testContext(opts: { routes?: Route[]; env?: Record<string, strin
     now: () => at,
     calls,
     posts,
+    telegramUpdates,
   };
+}
+
+/** The texts sent to Telegram so far. */
+export function telegramTexts(ctx: { posts: Array<{ url: URL; body: string }> }): string[] {
+  return ctx.posts.filter((p) => p.url.hostname === 'api.telegram.org' && p.url.pathname.endsWith('/sendMessage')).map((p) => (JSON.parse(p.body) as { text: string }).text);
 }
 
 /** Runs a tool as the MCP server would, and returns its text. */

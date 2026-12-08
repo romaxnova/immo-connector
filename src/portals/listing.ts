@@ -42,6 +42,17 @@ export interface ListingData {
   deposit?: number;
   agencyFees?: number;
   furnished?: boolean;
+  /** Kind of lease the ad offers: meublee (1 year), vide (3 years), mobilite (1–10 months), saisonniere, etudiant (9 months), colocation. */
+  leaseType?: 'meublee' | 'vide' | 'mobilite' | 'saisonniere' | 'etudiant' | 'colocation';
+  /** Lease length stated in the ad, months. */
+  leaseMonths?: number;
+  /** The price shown includes charges. */
+  chargesIncluded?: boolean;
+  availableFrom?: string;
+  /** Condition from the ad's words: good (refait, rénové…) or works (à rafraîchir, travaux…). */
+  condition?: 'good' | 'works';
+  /** Neighbourhood or street words found in the ad, for placing it in the city. */
+  area?: string;
   yearBuilt?: number;
   features?: string[];
   ownerType?: 'private' | 'pro';
@@ -202,6 +213,32 @@ export function extractFromText(raw: string): ListingData {
 
   if (/\bnon[- ]meubl[ée]|\bvide\b/i.test(low)) d.furnished = false;
   else if (/\bmeubl[ée]/i.test(low)) d.furnished = true;
+
+  // Lease: the short ones first, they rule a flat out whatever else it says.
+  if (/bail mobilit[ée]/i.test(text)) d.leaseType = 'mobilite';
+  else if (/location saisonni[èe]re|courte dur[ée]e|à la (semaine|nuit|nuitée)|par nuit|séjour de \d/i.test(text)) d.leaseType = 'saisonniere';
+  else if (/\bcolocation\b|\bcolocataires?\b|chambre (à|dans) (un|une|l)|^chambre\b/im.test(text)) d.leaseType = 'colocation';
+  else if (/bail [ée]tudiant|9 mois|r[ée]serv[ée] aux [ée]tudiants/i.test(text)) d.leaseType = 'etudiant';
+  else if (/non[- ]meubl[ée]|location vide|logement vide|bail (de )?(3|trois) ans/i.test(text)) d.leaseType = 'vide';
+  else if (/\bmeubl[ée]e?s?(?![a-zà-ÿ])/i.test(text)) d.leaseType = 'meublee';
+  const months = /(?:dur[ée]e|bail|engagement)[^.\n\d]{0,25}?(\d{1,2})\s*(mois|ans?)\b/i.exec(text) ?? /\b(\d{1,2})\s*(mois|ans?)\s*(?:minimum|renouvelable)/i.exec(text);
+  if (months) d.leaseMonths = Number(months[1]) * (/^an/i.test(months[2]!) ? 12 : 1);
+  const caution = /(?:caution|d[ée]p[oô]t)[^€\d\n]{0,25}(\d[\d .]*)\s*€/i.exec(text);
+  if (caution?.[1] && d.deposit === undefined) d.deposit = frNumber(caution[1]);
+  const depositMonths = /(?:d[ée]p[oô]t de garantie|caution)\s*[:\-]?\s*(\d|un|une|deux)\s*mois/i.exec(text);
+  if (depositMonths && d.deposit === undefined && d.price) d.deposit = ({ un: 1, une: 1, deux: 2 } as Record<string, number>)[depositMonths[1]!.toLowerCase()] ?? Number(depositMonths[1]) * d.price;
+  const agency = /(?:frais d['’]agence|honoraires(?: locataire| charge locataire| à la charge du locataire)?)[^€\d\n]{0,40}(\d[\d .]*(?:[,.]\d{1,2})?)\s*€/i.exec(text);
+  if (agency?.[1] && d.agencyFees === undefined) d.agencyFees = frNumber(agency[1]);
+  if (/sans frais d['’]agence|pas de frais d['’]agence|0 ?€ de frais|de particulier à particulier|directement (avec|aupr[èe]s) du propri[ée]taire/i.test(text)) {
+    d.agencyFees = 0;
+    d.ownerType ??= 'private';
+  }
+  if (/charges comprises|\bcc\b/i.test(text)) d.chargesIncluded = true;
+  else if (/hors charges|\bhc\b/i.test(text)) d.chargesIncluded = false;
+  const avail = /disponible\s*(?:le|à partir du|dès le|au|à compter du)?\s*(imm[ée]diatement|de suite|\d{1,2}[\/.]\d{1,2}(?:[\/.]\d{2,4})?|\d{1,2}(?:er)? (?:janvier|f[ée]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[ée]cembre)(?: \d{4})?)/i.exec(text);
+  if (avail?.[1]) d.availableFrom = avail[1];
+  if (/(refait|r[ée]nov[ée]|r[ée]habilit[ée]|neuf|excellent [ée]tat|tr[èe]s bon [ée]tat|parfait [ée]tat|standing)/i.test(text)) d.condition = 'good';
+  if (/(à rafra[iî]chir|travaux à pr[ée]voir|à r[ée]nover|[ée]tat d['’]usage|vétuste)/i.test(text)) d.condition = 'works';
 
   const year = /(?:construit|construction|bâti|bati|immeuble|résidence)\s*(?:en|de|:)?\s*(1[89]\d{2}|20[0-4]\d)\b/i.exec(text);
   if (year?.[1]) d.yearBuilt = Number(year[1]);

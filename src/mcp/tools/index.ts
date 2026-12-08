@@ -3,7 +3,7 @@ import type { ToolDefinition } from '../registry.js';
 import { defineTool, textResult, ToolInputError } from '../registry.js';
 import { comparableSales, energyRating, estimateValueTool, findPlace, marketPrices, propertyRisks, purchaseBudget, rentControl } from './market.js';
 import { addListing, analyzeListing, getListing, listListings, listSearches, saveSearch, searchLinks, updateListing } from './buy.js';
-import { alertsStatus, draftMessageTool, findSellerLeads, ingestAlert, planVisits, saveProfile, subletPotential } from './deals.js';
+import { alertsStatus, browserTasks, completeBrowserTask, draftMessageTool, findSellerLeads, ingestAlert, planVisits, saveProfile, subletPotential, subletRulesTool } from './deals.js';
 import { checkAdTool, getProperty, listLeads, logLead, prepareAd, recordAd, saveProperty } from './sell.js';
 
 export const deleteRecord = defineTool({
@@ -53,6 +53,9 @@ export const allTools = [
   planVisits,
   // Deal flow: alerts, short-let margin, messages, seller leads
   subletPotential,
+  subletRulesTool,
+  browserTasks,
+  completeBrowserTask,
   ingestAlert,
   alertsStatus,
   saveProfile,

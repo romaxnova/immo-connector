@@ -21,6 +21,7 @@ import { AlertIntake } from './alerts/intake.js';
 import { MailboxWatcher, type AlertWatcher } from './alerts/imap.js';
 import { FeedWatcher } from './alerts/feed.js';
 import { Telegram } from './alerts/telegram.js';
+import { TelegramInbox } from './alerts/inbox.js';
 import { allTools } from './mcp/tools/index.js';
 import { VERSION } from './version.js';
 
@@ -78,6 +79,8 @@ function main(): void {
 
   // Alerts are read as they arrive; the Airbnb data is fetched once, in the background, when missing or old.
   watcher.start();
+  const inbox = new TelegramInbox(telegram, data.records, log);
+  inbox.start();
   if (watcher.state.configured) shortLet.refreshInBackground();
 
   const logMemory = () => {
@@ -106,6 +109,7 @@ function main(): void {
     log.info('shutting down', { signal });
     clearInterval(housekeeping);
     watcher.stop();
+    inbox.stop();
     server.close(() => {
       try {
         checkpoint(db, 'TRUNCATE');

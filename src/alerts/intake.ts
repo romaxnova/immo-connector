@@ -12,6 +12,7 @@ import { filterSales, stats } from '../data/dvf.js';
 import type { ShortLet } from '../data/shortlet.js';
 import { bedroomsOf, subletMargin, type SubletResult } from '../analysis/sublet.js';
 import { matchesSearch } from '../analysis/match.js';
+import { DEFAULT_SUBLET_RULES, subletFit, type SubletFit, type SubletRules } from '../analysis/sublet-fit.js';
 import { draftMessage, type Profile } from '../analysis/messages.js';
 import type { ListingData } from '../portals/listing.js';
 import { identifyListing } from '../portals/listing.js';
@@ -207,42 +208,77 @@ export class AlertIntake {
     return { kind: 'alert', summary: `${out.length} annonce(s) lues, ${fresh} nouvelle(s), ${notified} notification(s)`, listings: out, notified };
   }
 
-  /** One Telegram ping for a listing that fits a search, with its score and a first message to copy. */
-  async notifyListing(listing: Listing, search: SavedSearch, drop?: { from: number; to: number }): Promise<boolean> {
+  private rules(): SubletRules {
+    return { ...DEFAULT_SUBLET_RULES, ...(this.d.records.setting<Partial<SubletRules>>('sublet.rules') ?? {}) };
+  }
+
+  /** The Telegram card of a listing: the essentials, each of the owner's rules, and how to answer. */
+  card(listing: Listing, search: SavedSearch | undefined, opts: { drop?: { from: number; to: number }; detailed?: boolean } = {}): { text: string; verdict: SubletFit['verdict'] | 'other' } {
     const d = listing.data;
-    const goal = search.criteria.goal ?? 'own_use';
+    const goal = search?.criteria.goal ?? 'own_use';
     const lines: string[] = [];
-    let head = drop ? '📉 <b>Baisse de prix</b>' : '🏠 <b>Nouvelle annonce</b>';
-    let kind: Parameters<typeof draftMessage>[0] = d.project === 'rent' ? 'rent_inquiry' : 'buy_inquiry';
+    let head: string;
+    let verdict: SubletFit['verdict'] | 'other' = 'other';
+    const facts = [
+      d.type === 'maison' ? 'Maison' : d.rooms ? (d.rooms === 1 ? 'Studio' : `T${d.rooms}`) : 'Appartement',
+      d.surface ? `${Math.round(d.surface)} m²` : undefined,
+      d.bedrooms !== undefined ? `${d.bedrooms} ch.` : undefined,
+      d.price ? `${eur(d.price)}${d.project === 'rent' ? `${d.chargesIncluded === false ? ' HC' : d.chargesIncluded ? ' CC' : ''}/mois` : ''}` : undefined,
+      d.furnished === true ? 'meublé' : d.furnished === false ? 'vide' : undefined,
+      d.floor !== undefined ? (d.floor === 0 ? 'RDC' : `${d.floor}e étage${d.elevator === false ? ' sans asc.' : d.elevator ? ' asc.' : ''}`) : undefined,
+    ].filter(Boolean);
+    const place = [d.city, d.postcode].filter(Boolean).join(' ');
     if (goal === 'sublet') {
-      kind = 'sublet_inquiry';
-      const s = await this.subletScore(d);
-      if (s) {
-        head = `${drop ? '📉' : '🏠'} <b>Sous-location ${s.result.score}/100</b>`;
-        lines.push(escapeHtml(s.line));
-        if (s.result.signals.length) lines.push(escapeHtml(`Signaux : ${s.result.signals.join(' ; ')}`));
-      }
-    } else if (goal === 'seller_leads') {
-      kind = 'seller_outreach';
-      head = '🏷️ <b>Vendeur particulier</b>';
-      const b = await this.buyLine(d);
-      if (b) lines.push(escapeHtml(b));
+      const fit = subletFit(d, this.rules());
+      verdict = fit.verdict;
+      const icon = fit.verdict === 'target' ? '✅' : fit.verdict === 'check' ? '🟡' : '❌';
+      const label = fit.verdict === 'target' ? 'Cible' : fit.verdict === 'check' ? 'À vérifier' : 'Hors cible';
+      head = `${opts.drop ? '📉 ' : ''}${icon} <b>${label} · ${fit.score}/100</b> · ${escapeHtml(fit.zone ?? place)}`;
+      const mark = { ok: '✓', warn: '⚠', fail: '✗', unknown: '?' } as const;
+      for (const c of fit.checks) if (c.status !== 'unknown' && c.key !== 'zone') lines.push(`${mark[c.status]} ${escapeHtml(c.text)}`);
+      if (d.availableFrom) lines.push(`📅 dispo ${escapeHtml(d.availableFrom)}`);
+      if (fit.missing.length) lines.push(`❓ ${opts.detailed ? 'L’annonce ne dit pas' : 'À lire sur l’annonce'} : ${escapeHtml(fit.missing.join(', '))}`);
     } else {
-      const b = await this.buyLine(d);
-      if (b) lines.push(escapeHtml(b));
+      head = goal === 'seller_leads' ? '🏷️ <b>Vendeur particulier</b>' : `${opts.drop ? '📉' : '🏠'} <b>${opts.drop ? 'Baisse de prix' : 'Nouvelle annonce'}</b>`;
+      if (d.deposit !== undefined) lines.push(`dépôt ${eur(d.deposit)}`);
+      if (d.agencyFees !== undefined) lines.push(d.agencyFees === 0 ? 'sans frais d’agence' : `honoraires ${eur(d.agencyFees)}`);
     }
     const text = [
-      `${head} · ${escapeHtml(listingHeadline(d))}`,
-      d.title ? `<i>${escapeHtml(d.title.slice(0, 120))}</i>` : '',
-      drop ? escapeHtml(`${eur(drop.from)} → ${eur(drop.to)}`) : '',
+      `${head}${opts.detailed ? ' · 📋 détails lus' : ''}`,
+      `${escapeHtml(facts.join(' · '))}${place && goal === 'sublet' ? ` · ${escapeHtml(place)}` : ''}`,
+      d.title ? `<i>${escapeHtml(d.title.slice(0, 110))}</i>` : '',
+      opts.drop ? escapeHtml(`Prix : ${eur(opts.drop.from)} → ${eur(opts.drop.to)}`) : '',
+      d.ownerType === 'private' && goal !== 'sublet' ? '👤 particulier' : '',
       ...lines,
-      `Recherche « ${escapeHtml(search.name)} » · annonce n° ${listing.id}`,
+      `n° ${listing.id} · ${escapeHtml(listing.portal)}${search ? ` · « ${escapeHtml(search.name)} »` : ''}`,
       listing.url ? escapeHtml(listing.url) : '',
+      opts.detailed ? '' : '↩️ <i>Réponds : « contacte », « détails », « non », ou ton propre message</i>',
     ]
       .filter(Boolean)
       .join('\n');
-    const sent = await this.d.telegram.send(text);
-    if (sent && !drop) await this.d.telegram.send(`<i>Premier message, à copier :</i>\n<pre>${escapeHtml(draftMessage(kind, d, this.profile()))}</pre>`, { silent: true });
-    return sent;
+    return { text, verdict };
+  }
+
+  /** Pings the owner about a listing that fits a search; for a sublet search, only one that is not ruled out. */
+  async notifyListing(listing: Listing, search: SavedSearch, drop?: { from: number; to: number }): Promise<boolean> {
+    const { text, verdict } = this.card(listing, search, { drop });
+    if (verdict === 'out') return false;
+    const id = await this.d.telegram.send(text, { silent: verdict === 'check' && !drop });
+    if (id === undefined) return false;
+    this.d.records.linkTelegramMessage(id, listing.id);
+    // What the email cannot say (lease, deposit, fees) is on the ad's page: the desktop browser reads it.
+    if (search.criteria.goal === 'sublet' && !drop) this.d.records.addBrowserTask('details', listing.id);
+    return true;
+  }
+
+  /** After the ad's page was read: the card again, with the details, as a reply to the first ping. */
+  async notifyDetails(listing: Listing): Promise<boolean> {
+    const search = listing.searchId ? this.d.records.search(listing.searchId) : undefined;
+    if (!search) return false;
+    const { text } = this.card(listing, search, { detailed: true });
+    const replyTo = this.d.records.lastTelegramMessageOf(listing.id);
+    const id = await this.d.telegram.send(text, { silent: true, ...(replyTo ? { replyTo } : {}) });
+    if (id !== undefined) this.d.records.linkTelegramMessage(id, listing.id);
+    return id !== undefined;
   }
 }

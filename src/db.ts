@@ -222,6 +222,26 @@ CREATE TABLE IF NOT EXISTS str_listings (
 );
 CREATE INDEX IF NOT EXISTS str_listings_pos ON str_listings(lat, lon);
 
+-- Work for the owner's desktop browser: read an ad's page for its details, or send a message on the portal.
+CREATE TABLE IF NOT EXISTS browser_tasks (
+  id INTEGER PRIMARY KEY,
+  kind TEXT NOT NULL,
+  listing_id INTEGER REFERENCES listings(id) ON DELETE CASCADE,
+  message TEXT,
+  status TEXT NOT NULL DEFAULT 'pending',
+  note TEXT,
+  created_at INTEGER NOT NULL,
+  done_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS browser_tasks_status ON browser_tasks(status, id);
+
+-- Which listing a Telegram message was about, so a reply to it acts on that listing.
+CREATE TABLE IF NOT EXISTS telegram_messages (
+  message_id INTEGER PRIMARY KEY,
+  listing_id INTEGER NOT NULL REFERENCES listings(id) ON DELETE CASCADE,
+  sent_at INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS portal_places (
   portal TEXT NOT NULL,
   insee TEXT NOT NULL,

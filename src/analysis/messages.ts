@@ -1,6 +1,6 @@
 /**
- * First messages, ready to send: to a landlord about a flat to sublet (said openly: the landlord's
- * written consent is what makes subletting legal, so the request is in the first message), to a seller
+ * First messages, ready to send: to a landlord about a flat to rent (interest and a video visit; the
+ * project itself is discussed by phone), to a seller
  * or landlord as an ordinary buyer or tenant, to a private seller who may want help, and to someone who
  * answered the owner's own ad. Built from the owner's saved profile and the ad's facts; Claude may
  * rewrite them, the point is that one is always ready within the minute an ad appears.
@@ -36,16 +36,8 @@ export function draftMessage(kind: MessageKind, d: ListingData, p: Profile, extr
   const lines: string[] = [];
   switch (kind) {
     case 'sublet_inquiry':
-      lines.push(
-        'Bonjour,',
-        `${what(d)[0]!.toUpperCase()}${what(d).slice(1)} m’intéresse pour un bail de longue durée, et je préfère vous dire tout de suite mon projet : ${p.company ? `avec ${p.company}, ` : ''}je le louerais pour le proposer en location meublée de courte durée, avec votre accord écrit.`,
-        p.subletPitch ??
-          'Pour vous, cela veut dire un loyer payé chaque mois quoi qu’il arrive, un logement entretenu et nettoyé par des professionnels après chaque séjour, une assurance dédiée, et un seul interlocuteur.',
-        p.about ?? '',
-        `Je peux visiter rapidement${p.dossierUrl ? ` et mon dossier est prêt : ${p.dossierUrl}` : ' et vous transmettre mon dossier complet'}. Seriez-vous ouvert à en discuter ?`,
-        'Bien cordialement,',
-        sign(p),
-      );
+      // First contact only says the flat is of interest and asks for a video visit: the project is discussed by phone.
+      lines.push('Bonjour,', `${what(d)[0]!.toUpperCase()}${what(d).slice(1)} m’intéresse beaucoup. Serait-il possible d’organiser une visite en ligne (en vidéo) ?`, 'Bien cordialement,', p.name ?? '');
       break;
     case 'rent_inquiry':
       lines.push(
