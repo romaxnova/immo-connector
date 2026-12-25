@@ -25,6 +25,8 @@ const SEEN_KEY = 'alerts.feed.seen';
 const AFTER_KEY = 'alerts.feed.after';
 /** Gmail's after: is to the second and mail can be indexed a little late: each poll looks back this far, and seen ids skip repeats. */
 const OVERLAP_SECONDS = 600;
+/** The latest handled ids sent as skip: more than a poll's overlap ever brings back (Gmail lists at most 50). */
+const SKIP_IDS = 100;
 
 export class FeedWatcher implements AlertWatcher {
   readonly state: WatcherState;
@@ -74,6 +76,9 @@ export class FeedWatcher implements AlertWatcher {
       }
       const url = new URL(this.cfg.url);
       url.searchParams.set('after', String(Math.max(0, after - OVERLAP_SECONDS)));
+      // The overlap brings back mail already handled: name it, so the Google connector does not download it again.
+      const known = (this.records.setting<string[]>(SEEN_KEY) ?? []).slice(-SKIP_IDS);
+      if (known.length) url.searchParams.set('skip', known.join(','));
       const res = await this.fetchImpl(url, { headers: { authorization: `Bearer ${this.cfg.token}`, accept: 'application/json' }, signal: AbortSignal.timeout(60_000) });
       if (res.status === 401) throw new Error('le connecteur Google refuse le jeton (ALERT_FEED_TOKEN différent de MAIL_FEED_TOKEN ?)');
       if (res.status === 404) throw new Error('le connecteur Google n’a pas de flux de messagerie (MAIL_FEED_* non configuré, ou version sans /feeds/mail)');

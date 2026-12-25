@@ -240,6 +240,7 @@ test('reading alerts through the Google connector feed: first run starts now, th
   assert.ok(telegramTexts(ctx).some((t) => /À vérifier · \d+\/100/.test(t)));
   at += 60_000;
   assert.equal(await w.poll(), 0, 'the same message is not handled twice');
+  assert.equal(asked.at(-1)!.searchParams.get('skip'), 'g1', 'mail already handled is named, so the Google connector skips it');
   assert.equal(w.state.lastError, undefined);
   const refused = new FeedWatcher({ url: 'https://connector.example/feeds/mail', token: 'x', pollSeconds: 60 }, ctx.records, ctx.intake, ctx.log, (async () => new Response('{}', { status: 401 })) as typeof fetch, () => at);
   await refused.poll();

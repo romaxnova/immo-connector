@@ -24,6 +24,7 @@ import { Telegram } from './alerts/telegram.js';
 import { TelegramInbox } from './alerts/inbox.js';
 import { allTools } from './mcp/tools/index.js';
 import { VERSION } from './version.js';
+import { drainHttp } from './web/drain.js';
 
 const DAY_S = 24 * 60 * 60;
 
@@ -105,18 +106,24 @@ function main(): void {
   );
   housekeeping.unref();
 
+  let stopAt = 0;
   const shutdown = (signal: string) => {
+    if (stopAt) return;
+    stopAt = Date.now();
     log.info('shutting down', { signal });
     clearInterval(housekeeping);
     watcher.stop();
     inbox.stop();
-    server.close(() => {
+    // Calls in flight get 2.5 s to finish; then the database closes and the process exits, so the next
+    // container (same volume) starts seconds sooner.
+    void drainHttp(server, 2500).then(() => {
       try {
         checkpoint(db, 'TRUNCATE');
       } catch {
         /* best effort */
       }
       db.close();
+      log.info('stopped', { ms: Date.now() - stopAt });
       process.exit(0);
     });
     setTimeout(() => process.exit(0), 5000).unref();
