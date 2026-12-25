@@ -32,6 +32,7 @@ import type { AlertWatcher } from './alerts/imap.js';
 import type { Telegram } from './alerts/telegram.js';
 import { createWebRouter } from './web/routes.js';
 import { setSourceLink } from './web/html.js';
+import { statusRouter } from './web/status.js';
 
 export interface AppDeps {
   config: Config;
@@ -125,6 +126,16 @@ export function createApp(d: AppDeps): Express {
     }
   });
   app.use(config.mcpPath, mcp);
+  // The alert mailbox is this server's link to watch: failing when no poll has worked for 15 minutes.
+  app.use(
+    statusRouter(config.watchToken, () => {
+      const w = d.watcher.state;
+      if (!w.configured) return { ok: true, state: 'alerts_not_configured' };
+      if (w.lastOkAt === undefined) return { ok: true, state: 'starting' };
+      const fresh = Date.now() - w.lastOkAt < 15 * 60_000;
+      return { ok: fresh, state: fresh ? 'alert_feed_ok' : 'alert_feed_failing', since: w.lastOkAt };
+    }),
+  );
 
   // ---- Browser pages ----
   app.use(createWebRouter({ config, store: d.store, clients: d.clients, provider: d.provider, log, records: d.records, shortLet: d.shortLet, watcher: d.watcher, telegram: d.telegram }));
